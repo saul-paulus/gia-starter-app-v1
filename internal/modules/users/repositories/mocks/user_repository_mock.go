@@ -1,26 +1,26 @@
 package mocks
 
-import "gia-starter-app-V1/internal/modules/users/domain"
+import (
+	"context"
 
-// UsersRepositoryMock adalah implementasi mock dari UsersRepository untuk keperluan unit testing.
-// Setiap field adalah fungsi yang bisa di-set per test case.
+	"gia-starter-app-V1/internal/modules/users/domain"
+)
+
 type UsersRepositoryMock struct {
-	CreateUserFunc      func(user *domain.Users) error
-	FindByEmailUserFunc func(email string) (*domain.Users, error)
+	CreateUserFunc      func(ctx context.Context, user domain.User) error
+	FindByEmailUserFunc func(ctx context.Context, email string) (*domain.User, error)
 }
 
-// CreateUser memanggil CreateUserFunc jika di-set, atau mengembalikan nil secara default.
-func (m *UsersRepositoryMock) CreateUser(user *domain.Users) error {
+func (m *UsersRepositoryMock) CreateUser(ctx context.Context, user domain.User) error {
 	if m.CreateUserFunc != nil {
-		return m.CreateUserFunc(user)
+		return m.CreateUserFunc(ctx, user)
 	}
 	return nil
 }
 
-// FindByEmailUser memanggil FindByEmailUserFunc jika di-set, atau mengembalikan nil secara default.
-func (m *UsersRepositoryMock) FindByEmailUser(email string) (*domain.Users, error) {
+func (m *UsersRepositoryMock) FindByEmailUser(ctx context.Context, email string) (*domain.User, error) {
 	if m.FindByEmailUserFunc != nil {
-		return m.FindByEmailUserFunc(email)
+		return m.FindByEmailUserFunc(ctx, email)
 	}
 	return nil, nil
 }

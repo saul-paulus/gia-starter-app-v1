@@ -1,13 +1,10 @@
 package domain
 
-type AuthUser struct {
-	ID       uint
-	Email    string
-	Password string
-	RoleID   int  `gorm:"column:id_role"`
-	IsActive bool `gorm:"column:is_active"`
-}
-
-func (AuthUser) TableName() string {
-	return "users"
+// AuthAccount is the pure domain read model required by authentication.
+type AuthAccount struct {
+	ID           uint
+	Email        string
+	PasswordHash string
+	RoleID       int
+	IsActive     bool
 }

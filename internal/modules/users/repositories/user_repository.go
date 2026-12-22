@@ -1,33 +1,15 @@
 package repositories
 
 import (
-	"gia-starter-app-V1/internal/modules/users/domain"
+	"gia-starter-app-V1/internal/modules/users/infrastructure/persistence"
+	"gia-starter-app-V1/internal/modules/users/ports"
 
 	"gorm.io/gorm"
 )
 
-type UsersRepository interface {
-	CreateUser(user *domain.Users) error
-	FindByEmailUser(email string) (*domain.Users, error)
-}
+// UsersRepository is kept for backwards compatibility; new code should depend on ports.UserRepository.
+type UsersRepository = ports.UserRepository
 
-type UsersRepositoryImpl struct {
-	db *gorm.DB
-}
-
-func NewUsersRepository(db *gorm.DB) UsersRepository {
-	return &UsersRepositoryImpl{db: db}
-}
-
-func (r *UsersRepositoryImpl) CreateUser(user *domain.Users) error {
-	return r.db.Create(user).Error
-}
-
-func (r *UsersRepositoryImpl) FindByEmailUser(email string) (*domain.Users, error) {
-	var user domain.Users
-
-	if err := r.db.Where("email = ?", email).First(&user).Error; err != nil {
-		return nil, err
-	}
-	return &user, nil
+func NewUsersRepository(db *gorm.DB) ports.UserRepository {
+	return persistence.NewGormUserRepository(db)
 }

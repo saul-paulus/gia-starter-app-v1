@@ -5,6 +5,7 @@ import (
 
 	"gia-starter-app-V1/internal/infrastructure/config"
 	"gia-starter-app-V1/internal/modules/auth/http"
+	"gia-starter-app-V1/internal/modules/auth/infrastructure/security"
 	"gia-starter-app-V1/internal/modules/auth/repositories"
 	"gia-starter-app-V1/internal/modules/auth/services"
 
@@ -18,7 +19,9 @@ type Module struct {
 
 func NewModule(db *gorm.DB, cfg *config.AuthConfig) *Module {
 	repo := repositories.NewAuthRepository(db)
-	service := services.NewAuthService(repo, cfg.JWTSecret, time.Duration(cfg.TokenTTLMinutes)*time.Minute)
+	tokenIssuer := security.NewJWTIssuer(cfg.JWTSecret, time.Duration(cfg.TokenTTLMinutes)*time.Minute, security.SystemClock{})
+	passwordVerifier := security.NewBcryptVerifier()
+	service := services.NewAuthService(repo, tokenIssuer, passwordVerifier)
 	handler := http.NewAuthHandler(service)
 
 	return &Module{handler: handler}

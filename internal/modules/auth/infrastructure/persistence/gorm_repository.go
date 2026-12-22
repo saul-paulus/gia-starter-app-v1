@@ -1,0 +1,26 @@
+package persistence
+
+import (
+	"context"
+
+	"gia-starter-app-V1/internal/modules/auth/domain"
+	"gia-starter-app-V1/internal/modules/auth/ports"
+
+	"gorm.io/gorm"
+)
+
+type GormAuthRepository struct {
+	db *gorm.DB
+}
+
+func NewGormAuthRepository(db *gorm.DB) ports.AuthRepository {
+	return &GormAuthRepository{db: db}
+}
+
+func (r *GormAuthRepository) FindByEmail(ctx context.Context, email string) (*domain.AuthAccount, error) {
+	var model AccountModel
+	if err := r.db.WithContext(ctx).Where("email = ?", email).First(&model).Error; err != nil {
+		return nil, err
+	}
+	return ToDomain(&model), nil
+}

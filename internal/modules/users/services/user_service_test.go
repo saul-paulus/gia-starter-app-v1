@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,46 +15,66 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
+
+type stubHasher struct {
+	hash   string
+	err    error
+	input  string
+	called bool
+}
+
+func (s *stubHasher) Hash(password string) (string, error) {
+	s.called = true
+	s.input = password
+	if s.err != nil {
+		return "", s.err
+	}
+	if s.hash != "" {
+		return s.hash, nil
+	}
+	return "hashed:" + password, nil
+}
 
 func TestCreateUserSuccess(t *testing.T) {
 	req := validCreateUserRequest()
 	req.Username = "  john_doe  "
 	req.Email = "  JOHN@EXAMPLE.COM  "
 
-	var createdUser *domain.Users
+	var createdUser *domain.User
 	mockRepo := &mocks.UsersRepositoryMock{
-		FindByEmailUserFunc: func(email string) (*domain.Users, error) {
+		FindByEmailUserFunc: func(_ context.Context, email string) (*domain.User, error) {
 			assert.Equal(t, "john@example.com", email)
 			return nil, gorm.ErrRecordNotFound
 		},
-		CreateUserFunc: func(user *domain.Users) error {
-			createdUser = user
+		CreateUserFunc: func(_ context.Context, user domain.User) error {
+			createdUser = &user
 			return nil
 		},
 	}
+	hasher := &stubHasher{hash: "hashed-password"}
 
-	err := NewUsersService(mockRepo).CreateUser(req)
+	err := NewUsersService(mockRepo, hasher).CreateUser(context.Background(), req)
 	require.NoError(t, err)
 	require.NotNil(t, createdUser)
 	assert.Equal(t, "john_doe", createdUser.Username)
 	assert.Equal(t, "john@example.com", createdUser.Email)
 	assert.Equal(t, constant.RoleUser, createdUser.RoleID)
 	assert.True(t, createdUser.IsActive)
-	assert.NoError(t, bcrypt.CompareHashAndPassword([]byte(createdUser.Password), []byte(req.Password)))
+	assert.Equal(t, domain.PasswordHash("hashed-password"), createdUser.PasswordHash)
+	assert.True(t, hasher.called)
 }
 
 func TestCreateUserAllowsEmptyUserWithRecordNotFound(t *testing.T) {
 	mockRepo := &mocks.UsersRepositoryMock{
-		FindByEmailUserFunc: func(string) (*domain.Users, error) {
-			return &domain.Users{}, gorm.ErrRecordNotFound
+		FindByEmailUserFunc: func(context.Context, string) (*domain.User, error) {
+			return &domain.User{}, gorm.ErrRecordNotFound
 		},
-		CreateUserFunc: func(*domain.Users) error { return nil },
+		CreateUserFunc: func(context.Context, domain.User) error { return nil },
 	}
 
-	err := NewUsersService(mockRepo).CreateUser(validCreateUserRequest())
+	err := NewUsersService(mockRepo, &stubHasher{}).CreateUser(context.Background(), validCreateUserRequest())
 	assert.NoError(t, err)
 }
 
@@ -61,57 +82,63 @@ func TestCreateUserErrors(t *testing.T) {
 	tests := []struct {
 		name          string
 		mutateRequest func(*dto.CreateUser)
-		mockFindEmail func(string) (*domain.Users, error)
-		mockCreate    func(*domain.Users) error
+		mockFindEmail func(context.Context, string) (*domain.User, error)
+		mockCreate    func(context.Context, domain.User) error
+		hasher        *stubHasher
 		wantStatus    int
 		wantCode      string
 	}{
 		{
 			name: "email already exists",
-			mockFindEmail: func(string) (*domain.Users, error) {
-				return &domain.Users{ID: 1}, nil
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
+				return &domain.User{ID: 1}, nil
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusConflict,
 			wantCode:   "EMAIL_EXISTS",
 		},
 		{
 			name: "find email database error",
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				return nil, gorm.ErrInvalidDB
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusInternalServerError,
 			wantCode:   appErrors.ErrInternal.Code,
 		},
 		{
 			name: "create database error",
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				return nil, gorm.ErrRecordNotFound
 			},
-			mockCreate: func(*domain.Users) error {
+			mockCreate: func(context.Context, domain.User) error {
 				return gorm.ErrInvalidDB
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusInternalServerError,
 			wantCode:   appErrors.ErrInternal.Code,
 		},
 		{
 			name: "concurrent duplicate email",
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				return nil, gorm.ErrRecordNotFound
 			},
-			mockCreate: func(*domain.Users) error {
+			mockCreate: func(context.Context, domain.User) error {
 				return &pgconn.PgError{Code: "23505", ConstraintName: "users_email_key"}
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusConflict,
 			wantCode:   "EMAIL_EXISTS",
 		},
 		{
 			name: "duplicate username",
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				return nil, gorm.ErrRecordNotFound
 			},
-			mockCreate: func(*domain.Users) error {
+			mockCreate: func(context.Context, domain.User) error {
 				return &pgconn.PgError{Code: "23505", ConstraintName: "users_username_key"}
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusConflict,
 			wantCode:   "USERNAME_EXISTS",
 		},
@@ -120,10 +147,11 @@ func TestCreateUserErrors(t *testing.T) {
 			mutateRequest: func(req *dto.CreateUser) {
 				req.Password = strings.Repeat("a", 73)
 			},
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				t.Fatal("repository must not be called for an oversized password")
 				return nil, nil
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "VALIDATION_ERROR",
 		},
@@ -132,10 +160,11 @@ func TestCreateUserErrors(t *testing.T) {
 			mutateRequest: func(req *dto.CreateUser) {
 				req.Username = "   "
 			},
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				t.Fatal("repository must not be called for invalid username")
 				return nil, nil
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "VALIDATION_ERROR",
 		},
@@ -144,10 +173,11 @@ func TestCreateUserErrors(t *testing.T) {
 			mutateRequest: func(req *dto.CreateUser) {
 				req.Username = "  a  "
 			},
-			mockFindEmail: func(string) (*domain.Users, error) {
+			mockFindEmail: func(context.Context, string) (*domain.User, error) {
 				t.Fatal("repository must not be called for invalid username")
 				return nil, nil
 			},
+			hasher:     &stubHasher{},
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "VALIDATION_ERROR",
 		},
@@ -164,7 +194,7 @@ func TestCreateUserErrors(t *testing.T) {
 				CreateUserFunc:      tc.mockCreate,
 			}
 
-			err := NewUsersService(mockRepo).CreateUser(req)
+			err := NewUsersService(mockRepo, tc.hasher).CreateUser(context.Background(), req)
 			require.Error(t, err)
 			appErr, ok := err.(*appErrors.AppError)
 			require.True(t, ok)

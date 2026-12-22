@@ -1,6 +1,7 @@
 package seeder
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -8,6 +9,7 @@ import (
 
 	"gia-starter-app-V1/internal/infrastructure/config"
 	"gia-starter-app-V1/internal/modules/users/domain"
+	"gia-starter-app-V1/internal/modules/users/infrastructure/persistence"
 	"gia-starter-app-V1/internal/shared/constant"
 
 	"golang.org/x/crypto/bcrypt"
@@ -25,15 +27,15 @@ func SeedUser(db *gorm.DB, cfg config.SeedConfig, appEnv string) error {
 	if err != nil || parsedEmail.Address != email {
 		return errors.New("SEED_ADMIN_EMAIL must be a valid email address")
 	}
-	if len(username) < 3 || len(username) > 100 {
-		return errors.New("SEED_ADMIN_USERNAME must contain between 3 and 100 characters")
+	if err := domain.ValidateUsername(username); err != nil {
+		return fmt.Errorf("SEED_ADMIN_USERNAME must contain between 3 and 100 characters: %w", err)
 	}
-	if len([]byte(cfg.AdminPassword)) < 12 || len([]byte(cfg.AdminPassword)) > 72 {
+	if err := domain.ValidatePasswordLength(cfg.AdminPassword); err != nil || len([]byte(cfg.AdminPassword)) < 12 {
 		return errors.New("SEED_ADMIN_PASSWORD must contain between 12 and 72 bytes")
 	}
 
-	var user domain.Users
-	err = db.Where("email = ?", email).First(&user).Error
+	var existing persistence.UserModel
+	err = db.Where("email = ?", email).First(&existing).Error
 	if err == nil {
 		fmt.Printf("User with email %s already exists, skipping...\n", email)
 		return nil
@@ -47,15 +49,13 @@ func SeedUser(db *gorm.DB, cfg config.SeedConfig, appEnv string) error {
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	newUser := domain.Users{
-		Username: username,
-		Email:    email,
-		Password: string(hashedPassword),
-		RoleID:   constant.RoleAdmin,
-		IsActive: true,
+	admin, err := domain.NewUser(0, username, email, constant.RoleAdmin, true)
+	if err != nil {
+		return fmt.Errorf("invalid admin user: %w", err)
 	}
+	admin.PasswordHash = domain.PasswordHash(hashedPassword)
 
-	if err := db.Create(&newUser).Error; err != nil {
+	if err := db.WithContext(context.Background()).Create(persistence.ToPersistence(admin)).Error; err != nil {
 		return fmt.Errorf("failed to create default user: %w", err)
 	}
 

@@ -1,46 +1,45 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 
 	"gia-starter-app-V1/internal/modules/users/domain"
 	"gia-starter-app-V1/internal/modules/users/dto"
-	"gia-starter-app-V1/internal/modules/users/repositories"
+	"gia-starter-app-V1/internal/modules/users/ports"
 	"gia-starter-app-V1/internal/shared/constant"
 	appErrors "gia-starter-app-V1/internal/shared/errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
 type UsersService interface {
-	CreateUser(req dto.CreateUser) error
+	CreateUser(ctx context.Context, req dto.CreateUser) error
 }
 
 type usersService struct {
-	repo repositories.UsersRepository
+	repo   ports.UserRepository
+	hasher ports.PasswordHasher
 }
 
-func NewUsersService(repo repositories.UsersRepository) UsersService {
-	return &usersService{repo: repo}
+func NewUsersService(repo ports.UserRepository, hasher ports.PasswordHasher) UsersService {
+	return &usersService{repo: repo, hasher: hasher}
 }
 
 // CreateUser registers an active user with the default non-admin role.
-func (u *usersService) CreateUser(req dto.CreateUser) error {
-	if len([]byte(req.Password)) > 72 {
+func (u *usersService) CreateUser(ctx context.Context, req dto.CreateUser) error {
+	if err := domain.ValidatePasswordLength(req.Password); err != nil {
 		return appErrors.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "password must not exceed 72 bytes")
 	}
-
-	username := strings.TrimSpace(req.Username)
-	if len([]rune(username)) < 3 || len([]rune(username)) > 100 {
+	if err := domain.ValidateUsername(strings.TrimSpace(req.Username)); err != nil {
 		return appErrors.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid user request")
 	}
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	existing, err := u.repo.FindByEmailUser(email)
+	existing, err := u.repo.FindByEmailUser(ctx, email)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return appErrors.ErrInternal
 	}
@@ -48,20 +47,18 @@ func (u *usersService) CreateUser(req dto.CreateUser) error {
 		return emailExistsError()
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	hashedPassword, err := u.hasher.Hash(req.Password)
 	if err != nil {
 		return appErrors.ErrInternal
 	}
 
-	user := domain.Users{
-		Username: username,
-		Email:    email,
-		RoleID:   constant.RoleUser,
-		Password: string(hashedPassword),
-		IsActive: true,
+	user, err := domain.NewUser(0, req.Username, email, constant.RoleUser, true)
+	if err != nil {
+		return appErrors.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid user request")
 	}
+	user.PasswordHash = domain.PasswordHash(hashedPassword)
 
-	if err := u.repo.CreateUser(&user); err != nil {
+	if err := u.repo.CreateUser(ctx, user); err != nil {
 		return mapCreateUserError(err)
 	}
 

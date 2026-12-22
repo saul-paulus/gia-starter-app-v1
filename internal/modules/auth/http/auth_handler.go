@@ -6,6 +6,7 @@ import (
 	"gia-starter-app-V1/internal/modules/auth/dto"
 	"gia-starter-app-V1/internal/modules/auth/services"
 	appErrors "gia-starter-app-V1/internal/shared/errors"
+	"gia-starter-app-V1/internal/shared/httpx"
 	"gia-starter-app-V1/internal/shared/response"
 
 	"github.com/gin-gonic/gin"
@@ -34,18 +35,13 @@ func NewAuthHandler(authService services.AuthService) *AuthHandler {
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req dto.LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		appErr := appErrors.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid login request")
-		c.JSON(appErr.Status, response.ApiErrorResponse(appErr))
+		httpx.WriteError(c, appErrors.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid login request"))
 		return
 	}
 
-	loginResponse, err := h.authService.Login(req)
+	loginResponse, err := h.authService.Login(c.Request.Context(), req)
 	if err != nil {
-		if appErr, ok := err.(*appErrors.AppError); ok {
-			c.JSON(appErr.Status, response.ApiErrorResponse(appErr))
-			return
-		}
-		c.JSON(appErrors.ErrInternal.Status, response.ApiErrorResponse(appErrors.ErrInternal))
+		httpx.WriteError(c, err)
 		return
 	}
 

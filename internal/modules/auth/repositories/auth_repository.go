@@ -1,27 +1,15 @@
 package repositories
 
 import (
-	"gia-starter-app-V1/internal/modules/auth/domain"
+	"gia-starter-app-V1/internal/modules/auth/infrastructure/persistence"
+	"gia-starter-app-V1/internal/modules/auth/ports"
 
 	"gorm.io/gorm"
 )
 
-type AuthRepository interface {
-	FindByEmail(email string) (*domain.AuthUser, error)
-}
+// AuthRepository is kept for backwards compatibility; new code should depend on ports.AuthRepository.
+type AuthRepository = ports.AuthRepository
 
-type AuthRepositoryImpl struct {
-	db *gorm.DB
-}
-
-func NewAuthRepository(db *gorm.DB) AuthRepository {
-	return &AuthRepositoryImpl{db: db}
-}
-
-func (r *AuthRepositoryImpl) FindByEmail(email string) (*domain.AuthUser, error) {
-	var user domain.AuthUser
-	if err := r.db.Where("email = ?", email).First(&user).Error; err != nil {
-		return nil, err
-	}
-	return &user, nil
+func NewAuthRepository(db *gorm.DB) ports.AuthRepository {
+	return persistence.NewGormAuthRepository(db)
 }

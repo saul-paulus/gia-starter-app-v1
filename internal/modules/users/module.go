@@ -2,6 +2,7 @@ package users
 
 import (
 	"gia-starter-app-V1/internal/modules/users/http"
+	"gia-starter-app-V1/internal/modules/users/infrastructure/security"
 	"gia-starter-app-V1/internal/modules/users/repositories"
 	"gia-starter-app-V1/internal/modules/users/services"
 
@@ -15,7 +16,8 @@ type Module struct {
 
 func NewModule(db *gorm.DB) *Module {
 	repo := repositories.NewUsersRepository(db)
-	svc := services.NewUsersService(repo)
+	hasher := security.NewBcryptHasher()
+	svc := services.NewUsersService(repo, hasher)
 	handler := http.NewUsersHandler(svc)
 
 	return &Module{handler: handler}

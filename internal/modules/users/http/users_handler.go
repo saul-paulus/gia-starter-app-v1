@@ -1,11 +1,13 @@
 package http
 
 import (
+	"net/http"
+
 	"gia-starter-app-V1/internal/modules/users/dto"
 	"gia-starter-app-V1/internal/modules/users/services"
 	appErr "gia-starter-app-V1/internal/shared/errors"
+	"gia-starter-app-V1/internal/shared/httpx"
 	"gia-starter-app-V1/internal/shared/response"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 )
@@ -46,18 +48,12 @@ func (h *UsersHandler) CreateUserHandler(c *gin.Context) {
 	var reqUser dto.CreateUser
 
 	if err := c.ShouldBindJSON(&reqUser); err != nil {
-		res := response.ApiErrorResponse(appErr.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid user request"))
-		c.JSON(http.StatusBadRequest, res)
+		httpx.WriteError(c, appErr.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid user request"))
 		return
 	}
 
-	if err := h.usersService.CreateUser(reqUser); err != nil {
-		res := response.ApiErrorResponse(err)
-		if e, ok := err.(*appErr.AppError); ok {
-			c.JSON(e.Status, res)
-		} else {
-			c.JSON(http.StatusInternalServerError, res)
-		}
+	if err := h.usersService.CreateUser(c.Request.Context(), reqUser); err != nil {
+		httpx.WriteError(c, err)
 		return
 	}
 
