@@ -22,6 +22,7 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 - [📚 API Documentation](#-api-documentation)
 - [🧪 Testing](#-testing)
 - [🧩 Menambah Module Baru / Adding a New Module](use-flow.md) · [🇬🇧 English](use-flow.en.md)
+- [🧑‍🏫 Menulis Ulang Projek dari Nol](build-from-scratch.md)
 - [📄 License](#-license)
 
 ---
