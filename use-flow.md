@@ -1,5 +1,7 @@
 # Panduan Menambah Module Baru (Contoh: `product`)
 
+[🇬🇧 English Version](use-flow.en.md)
+
 Dokumen ini adalah **alur kerja standar** untuk menambahkan module baru di *GIA Starter App* agar konsisten dengan arsitektur **Modular Clean Architecture (Ports & Adapters)** yang sudah dipakai `users` dan `auth`, hingga API-nya terdokumentasi lengkap di Swagger dan README.
 
 > [!IMPORTANT]
@@ -114,7 +116,7 @@ internal/modules/product/
 │   └── mocks/
 │       └── product_repository_mock.go
 ├── module.go                    # DI wiring + Register(...)
-└── (tests di tiap layer, lihat Langkah 10)
+└── (tests di tiap layer, lihat Langkah 11)
 ```
 
 ---
