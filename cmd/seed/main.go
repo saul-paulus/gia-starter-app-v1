@@ -24,7 +24,10 @@ func main() {
 
 	log.Println("Starting seeding...")
 	if err := seeder.SeedUser(db, cfg.Seed, cfg.App.Env); err != nil {
-		log.Fatalf("User seeding failed: %v", err)
+		log.Fatalf("Admin seeding failed: %v", err)
+	}
+	if err := seeder.SeedSampleUser(db, cfg.Seed, cfg.App.Env); err != nil {
+		log.Fatalf("Sample user seeding failed: %v", err)
 	}
 
 	log.Println("✅ Seeding completed successfully")

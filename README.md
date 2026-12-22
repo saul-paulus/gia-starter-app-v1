@@ -5,7 +5,7 @@
 [![Go Version](https://img.shields.io/github/go-mod/go-version/saul-paulus/gia-starter-app-v1?style=flat-square&color=00ADD8&logo=go)](https://golang.org/)
 [![Gin Framework](https://img.shields.io/badge/Framework-Gin-0081CB?style=flat-square&logo=go)](https://gin-gonic.com/)
 
-A professional-grade backend starter kit built with **Golang** and **Gin**. Follows **Modular Clean Architecture** — designed for scalability, maintainability, and testability from day one.
+A professional-grade backend starter kit built with **Golang** and **Gin**. Follows **Modular Clean Architecture** (Ports & Adapters) — designed for scalability, maintainability, and testability from day one.
 
 ---
 
@@ -27,18 +27,19 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 
 ## ✨ Features
 
-- **Modular Clean Architecture** — Domain-driven design with clear separation of concerns
-- **Dependency Injection** — Decoupled components for easier testing and maintenance
+- **Modular Clean Architecture** — Pure domain models, ports, and infrastructure adapters; business logic has no framework/DB dependencies
+- **Dependency Injection** — Manual wiring in the composition root for easier testing and maintenance
+- **JWT Authentication & Role Authorization** — Login returns an HS256 access token; admin endpoints re-check active status and role against the database on each request
 - **RESTful API** — Built with the high-performance Gin framework
-- **Database Integration** — Robust GORM setup with PostgreSQL support
+- **Database Integration** — GORM with PostgreSQL and `context.Context` propagation across all layers
 - **Automated Migrations** — Versioned schema changes using `sql-migrate`
 - **Swagger Documentation** — Self-documenting API using `swag`
 - **Structured Logging** — High-performance logging with Uber's `zap`
-- **Configuration Management** — Flexible config via Viper (`.env` + YAML)
+- **Configuration Management** — Flexible config via Viper (`.env` + YAML) with fail-fast validation
 - **Live Reload** — Faster development cycles with `Air`
 - **CLI Module Generator** — Artisan-style scaffolding for new modules
-- **Database Seeder** — Automated initial data population
-- **Unit Testing** — Repository and service layer tests with `testify` + `sqlmock`
+- **Database Seeder** — Env-driven admin seeder plus optional development sample user
+- **Unit Testing** — Ports isolated with manual mocks; DB queries tested with `testify` + `sqlmock`
 
 ---
 
@@ -53,6 +54,7 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 | **Migration**  | [sql-migrate](https://github.com/rubenv/sql-migrate)                                               | Database schema version control       |
 | **Config**     | [Viper](https://github.com/spf13/viper)                                                            | Multi-format configuration management |
 | **Logging**    | [Uber Zap](https://github.com/uber-go/zap)                                                         | Fast, structured logging              |
+| **Auth**       | [golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt/v5) + `golang.org/x/crypto/bcrypt`           | Access tokens & password hashing      |
 | **Docs**       | [Swagger](https://github.com/swaggo/swag)                                                          | Automatic API documentation           |
 | **Validation** | [Go Validator](https://github.com/go-playground/validator)                                         | Request data validation               |
 | **Testing**    | [Testify](https://github.com/stretchr/testify) + [sqlmock](https://github.com/DATA-DOG/go-sqlmock) | Unit testing & DB mocking             |
@@ -62,30 +64,34 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 
 ## 🏗️ Architecture Overview
 
-This kit follows **Clean Architecture** principles — business logic stays isolated from frameworks, databases, and transport layers.
+This kit follows **Clean Architecture / Ports & Adapters** — the domain is pure Go, use cases depend only on ports (interfaces), and frameworks/databases live in infrastructure adapters.
 
 ### Dependency Flow
 
 ```mermaid
 graph TD
-    Delivery["Delivery Layer (HTTP Handlers)"] --> Service["Service Layer (Business Logic)"]
-    Service --> Repository["Repository Layer (Data Access)"]
-    Repository --> DB["Infrastructure (GORM / PostgreSQL)"]
-    Domain["Domain (Entities & Interfaces)"] -.-> Service
-    Domain -.-> Repository
-    Shared["Shared Kernel (Errors, Response, Middleware)"] -.-> Delivery
-    Shared -.-> Service
+    HTTP["Interfaces / Delivery (Gin handlers & middleware)"] --> App["Application (services / use cases)"]
+    App --> Ports["Ports (interfaces: repositories, hasher, issuer, clock)"]
+    App --> Domain["Domain (pure entities, value objects, invariants)"]
+    Infra["Infrastructure (GORM models/repos, bcrypt, JWT, authorizer)"] -. implements .-> Ports
+    HTTP -. uses .-> Mapper["httpx.WriteError (HTTP error mapping)"]
+    Config["Platform (config, database, logger)"] --> Infra
+    Bootstrap["bootstrap / router (composition root)"] --> HTTP
+    Bootstrap --> Infra
 ```
+
+Dependencies point **inward**: `domain` has no Gin/GORM/JWT/bcrypt imports, and `services` never import concrete adapters.
 
 ### Layer Responsibilities
 
-| Layer               | Directory       | Responsibility                                        |
-| :------------------ | :-------------- | :---------------------------------------------------- |
-| **HTTP / Delivery** | `http/`         | Bind request, validate, call service, return response |
-| **Service**         | `services/`     | Business rules, orchestration, error mapping          |
-| **Repository**      | `repositories/` | Database queries via GORM                             |
-| **Domain**          | `domain/`       | Entity structs (pure Go, no dependencies)             |
-| **DTO**             | `dto/`          | Request/Response data transfer objects                |
+| Layer                    | Directory                            | Responsibility                                                       |
+| :----------------------- | :----------------------------------- | :------------------------------------------------------------------- |
+| **HTTP / Interfaces**    | `interfaces` = `http/`, `middleware/` | Bind & validate request, propagate context, call service, map errors |
+| **Application**          | `services/`                          | Business rules & orchestration via ports                             |
+| **Domain**               | `domain/`                            | Pure entities, value objects, validation/invariants                  |
+| **Ports**                | `ports/`                             | Interfaces for repositories and technical capabilities              |
+| **Infrastructure**       | `infrastructure/`                    | GORM models + mappers, repos, bcrypt/JWT adapters, authorizer        |
+| **HTTP Error Mapping**   | `internal/shared/httpx/`             | Map `*AppError` vs raw errors to a safe HTTP response                |
 
 ---
 
@@ -95,64 +101,67 @@ graph TD
 gia-starter-app-V1/
 │
 ├── cmd/                          # Application entry points
-│   ├── api/main.go               # HTTP server entry point
+│   ├── api/main.go               # HTTP server entry point (Swagger annotations)
 │   ├── cli/main.go               # CLI module generator entry point
 │   └── seed/main.go              # Database seeder entry point
 │
 ├── internal/                     # Private application code
-│   ├── bootstrap/                # App initialization & wiring
+│   ├── bootstrap/                # Fail-fast config check & app initialization
 │   │   └── bootstrap.go
 │   │
-│   ├── modules/                  # Feature modules (domain-driven)
+│   ├── modules/                  # Feature modules (bounded contexts)
 │   │   ├── users/                # Users module
-│   │   │   ├── domain/           # Entity: Users struct
-│   │   │   ├── dto/              # Request DTOs with validation tags
-│   │   │   ├── http/             # HTTP handler (CreateUser, Index)
-│   │   │   ├── repositories/     # GORM queries
-│   │   │   │   └── mocks/        # Mock implementations for unit tests
-│   │   │   ├── services/         # Business logic (CreateUser)
-│   │   │   └── module.go         # DI wiring: repo → service → handler
+│   │   │   ├── domain/           # Pure User entity, PasswordHash, validations
+│   │   │   ├── dto/              # Request DTOs with binding tags
+│   │   │   ├── http/             # HTTP handlers (CreateUser, Index)
+│   │   │   ├── ports/            # UserRepository, PasswordHasher
+│   │   │   ├── infrastructure/
+│   │   │   │   ├── persistence/  # GORM UserModel + mapper + repository
+│   │   │   │   └── security/     # BcryptHasher adapter
+│   │   │   ├── repositories/     # Compatibility wrappers + mocks/
+│   │   │   ├── services/         # Registration use case
+│   │   │   └── module.go         # DI wiring: repo → hasher → service → handler
 │   │   │
 │   │   └── auth/                 # Auth module (login and JWT)
-│   │       ├── domain/
-│   │       ├── dto/
-│   │       ├── http/
-│   │       ├── repositories/
-│   │       ├── services/
+│   │       ├── domain/           # Pure AuthAccount read model
+│   │       ├── dto/              # LoginRequest / LoginResponse
+│   │       ├── http/             # Login handler
+│   │       ├── ports/            # AuthRepository, TokenIssuer, PasswordVerifier, Clock
+│   │       ├── infrastructure/
+│   │       │   ├── persistence/  # GORM AccountModel + mapper + repository
+│   │       │   └── security/     # JWTIssuer, BcryptVerifier, SystemClock
+│   │       ├── repositories/     # Compatibility wrappers + mocks/
+│   │       ├── services/         # Login use case
 │   │       └── module.go
 │   │
-│   ├── delivery/http/            # Global router & middleware registration
+│   ├── delivery/http/            # Global router & module registration
 │   │   └── router.go
 │   │
 │   ├── infrastructure/           # Technical drivers
+│   │   ├── authorization/        # GormUserAuthorizer (DB role/active check)
 │   │   ├── config/config.go      # Viper config loader
 │   │   ├── database/postgres.go  # GORM + PostgreSQL connection
 │   │   └── logger/zap.go         # Uber Zap logger setup
 │   │
-│   ├── cli/                      # CLI module generator logic
-│   │   ├── make_module.go        # Core scaffolding logic
-│   │   └── *_template.go         # Handler / service / repo templates
-│   │
-│   ├── seeder/                   # Database seeders
-│   │   └── user_seeder.go
+│   ├── cli/                      # CLI module generator logic & templates
+│   ├── seeder/                   # Admin & sample user seeders
 │   │
 │   └── shared/                   # Cross-cutting concerns
-│       ├── domain/model/         # Base model (ID, timestamps)
+│       ├── auth/claims.go        # JWT claims & context keys
+│       ├── constant/role.go      # RoleAdmin / RoleUser
+│       ├── domain/model/         # BaseModel (ID, timestamps)
 │       ├── errors/errors.go      # AppError & predefined errors
-│       ├── middleware/           # Error handler middleware
-│       ├── response/response.go  # Standardized API response helpers
-│       ├── constant/             # Application-wide constants (reserved)
-│       └── util/                 # Utility helpers (reserved)
+│       ├── httpx/                # HTTP error mapper (WriteError)
+│       ├── middleware/           # Auth/role middleware & error handler
+│       └── response/response.go  # Standardized API response helpers
 │
 ├── configs/                      # Configuration files (YAML)
 ├── migrations/                   # SQL migration scripts (sql-migrate)
-├── pkg/                          # Public shared libraries
-│   ├── pagination/               # Pagination helpers
-│   └── validator/                # Custom validation rules
-├── scripts/                      # Shell scripts for CI/CD (reserved)
-├── storage/logs/                 # Application log files
+├── pkg/                          # Public shared libraries (empty / reserved)
+├── scripts/                      # Shell scripts for CI/CD (empty / reserved)
+├── storage/logs/                 # Application log files (gitignored)
 ├── docs/                         # Auto-generated Swagger files
-└── test/                         # Integration / e2e tests (reserved)
+└── test/                         # Integration / e2e tests (empty / reserved)
 ```
 
 ---
@@ -186,8 +195,11 @@ gia-starter-app-V1/
 
    ```bash
    cp .env.example .env
-   # Edit .env — set database values and a random JWT_SECRET (minimum 32 bytes)
+   # Edit .env — set database values, JWT_SECRET (minimum 32 bytes), and admin seed credentials
    ```
+
+   > [!IMPORTANT]
+   > Startup fails fast when `JWT_SECRET` is shorter than 32 bytes, `JWT_TTL_MINUTES <= 0`, or `APP_PORT` is outside `1..65535` (`internal/bootstrap/bootstrap.go`).
 
 3. **Run Migrations**
 
@@ -211,7 +223,7 @@ gia-starter-app-V1/
    air
    ```
 
-The server starts at **`http://localhost:8081`**.
+The server starts at **`http://localhost:8081`** (configurable via `APP_PORT`).
 
 ---
 
@@ -223,28 +235,48 @@ The server starts at **`http://localhost:8081`**.
 | `make migrate-up`           | Apply all pending migrations               |
 | `make migrate-down`         | Roll back the most recent migration        |
 | `make migrate-new name=...` | Create a new timestamped migration file    |
-| `make make-module name=...` | Scaffold a new module (Clean Architecture) |
-| `make seed`                 | Seed the database with default data        |
+| `make make-module name=...` | Scaffold a new module                      |
+| `make seed`                 | Seed admin and (optional) sample user      |
 
 ---
 
 ## 🌱 Seeding
 
-Populate your database with initial data (e.g., default admin user):
+Populate your database with initial data via:
 
 ```bash
 make seed
 ```
 
-Set `SEED_ADMIN_EMAIL`, `SEED_ADMIN_USERNAME`, and a strong `SEED_ADMIN_PASSWORD` (12–72 bytes) in `.env` before running the seeder. There are no hardcoded admin credentials.
+There are **no hardcoded credentials**. All seed values come from `.env` / environment variables.
 
-The seeder will:
+### 1. Admin user (required for `make seed`)
 
-- Load configurations from `configs/config.yaml` and `.env`
-- Check if the admin email already exists
-- Create an active admin user if not present
+Set in `.env`:
+
+```dotenv
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_USERNAME=Administrator
+SEED_ADMIN_PASSWORD=       # 12–72 bytes
+```
+
+The seeder checks whether the email already exists (idempotent) and creates an active admin (`RoleAdmin`) with a bcrypt-hashed password otherwise.
 
 Production seeding is blocked unless `ALLOW_ADMIN_SEED=true` is explicitly configured.
+
+### 2. Sample regular user (optional, development only)
+
+For local development you can also seed an example non-admin user (`RoleUser`) to test login with limited permissions:
+
+```dotenv
+SEED_SAMPLE_USER_EMAIL=sample@example.com
+SEED_SAMPLE_USER_USERNAME=SampleUser
+SEED_SAMPLE_USER_PASSWORD= # 12–72 bytes
+```
+
+- Leave all three empty to skip.
+- Automatically skipped when `APP_ENV=production`, even if `ALLOW_ADMIN_SEED=true`.
+- Same validation (email, username 3–100 chars, password 12–72 bytes) and idempotency as the admin seeder.
 
 > [!NOTE]
 > Run `make migrate-up` **before** running the seeder to ensure the schema is up to date.
@@ -259,20 +291,22 @@ Scaffold a new module with a single command:
 make make-module name=product
 ```
 
-This generates a full Clean Architecture structure:
+This creates the basic scaffold (`internal/cli/make_module.go` + `*_template.go`):
 
 ```text
 internal/modules/product/
-├── http/product_handler.go           # HTTP handler
-├── services/product_service.go       # Business logic
-├── repositories/product_repository.go # Data access (GORM)
-├── domain/                           # Entity structs
-├── dto/                              # Request DTOs
-└── module.go                         # DI wiring & route registration
+├── http/product_handler.go            # HTTP handler
+├── services/product_service.go        # Service skeleton
+├── repositories/product_repository.go # Repository skeleton (GORM)
+├── domain/                            # Empty directory
+├── dto/                               # Empty directory
+├── models/                            # Empty directory
+└── module.go                          # DI wiring & route registration
 ```
 
 > [!TIP]
 > After generating a module, register it in `internal/delivery/http/router.go` by initializing `NewModule(db)` and calling `.Register(v1)`.
+> The generated scaffold follows the older module layout; to align with this project's Clean Architecture, add `ports/`, `infrastructure/{persistence,security}`, pure domain entities/mappers, and `httpx.WriteError` wiring as done in `users` and `auth`.
 
 ---
 
@@ -357,14 +391,41 @@ Request body:
 }
 ```
 
-Gunakan token dari `data.access_token` pada header `Authorization: Bearer <token>` untuk endpoint yang dilindungi.
+| Field      | Type     | Validasi                        |
+| :--------- | :------- | :------------------------------ |
+| `email`    | `string` | required, format email, max=254 |
+| `password` | `string` | required, min=8, max=72 byte    |
+
+```json
+// 200 OK
+{
+  "success": true,
+  "response_code": 200,
+  "message": "Login successful",
+  "data": {
+    "access_token": "<jwt>",
+    "token_type": "Bearer",
+    "expires_in": 3600
+  }
+}
+
+// 401 — email/password salah atau user non-aktif
+{ "success": false, "response_code": 401, "message": "invalid email or password", "error": { "code": "INVALID_CREDENTIALS" } }
+
+// 400 — validasi gagal
+{ "success": false, "response_code": 400, "message": "invalid login request", "error": { "code": "VALIDATION_ERROR" } }
+```
+
+Gunakan token dari `data.access_token` pada header `Authorization: Bearer <token>` untuk endpoint yang dilindungi. Token diverifikasi (HS256, issuer/audience/expiry) dan peran/status user dicek kembali ke database pada setiap permintaan.
 
 #### 👤 Users
 
-| Method | Endpoint        | Deskripsi                          |
-| :----: | :-------------- | :--------------------------------- |
-| `GET`  | `/api/v1/users` | Index users module — khusus admin  |
-| `POST` | `/api/v1/users` | Registrasi publik dengan role user |
+| Method | Endpoint        | Deskripsi                                     |
+| :----: | :-------------- | :-------------------------------------------- |
+| `GET`  | `/api/v1/users` | Index users module — admin, butuh Bearer token |
+| `POST` | `/api/v1/users` | Registrasi publik dengan role user            |
+
+**`GET /api/v1/users`** — memerlukan `Authorization: Bearer <token>` dengan role admin aktif; menghasilkan `401 UNAUTHORIZED` bila token tidak valid/expired dan `403 FORBIDDEN` bila bukan admin atau user non-aktif.
 
 **`POST /api/v1/users`** — Create User
 
@@ -409,6 +470,7 @@ Responses:
 | `VALIDATION_ERROR`    | 400  | Input request tidak valid |
 | `EMAIL_EXISTS`        | 409  | Email sudah terdaftar     |
 | `USERNAME_EXISTS`     | 409  | Username sudah terdaftar  |
+| `USER_EXISTS`         | 409  | User sudah terdaftar      |
 | `INVALID_CREDENTIALS` | 401  | Email atau password salah |
 | `BAD_REQUEST`         | 400  | Request tidak valid       |
 | `UNAUTHORIZED`        | 401  | Authentication diperlukan |
@@ -429,11 +491,17 @@ go test ./... -v
 ### Run Tests Per Layer
 
 ```bash
-# Service layer only
+# Users service (mock ports)
 go test ./internal/modules/users/services/... -v
 
-# Repository layer only
+# Users repository & persistence mapping (sqlmock)
 go test ./internal/modules/users/repositories/... -v
+
+# Auth login service & JWT/bcrypt adapters
+go test ./internal/modules/auth/... -v
+
+# Middleware, HTTP error mapper, config, seeder
+go test ./internal/shared/middleware ./internal/shared/httpx ./internal/infrastructure/config ./internal/seeder -v
 
 # All users module tests
 go test ./internal/modules/users/... -v
@@ -445,25 +513,33 @@ go test ./internal/modules/users/... -v
 go test ./internal/modules/users/... -cover
 ```
 
-Expected coverage:
+Approximate coverage saat ini:
 
 - **Repository**: `100%`
-- **Service**: `~92%`
+- **Service**: `~90%`
+- **Infrastructure security adapter**: `~80%`
 
 ### Test Structure
 
-Each module follows this testing convention:
-
 ```text
-modules/users/
-├── services/
-│   ├── user_service.go
-│   └── user_service_test.go   # Table-driven unit tests (mock repo)
-└── repositories/
-    ├── user_repository.go
-    ├── user_repository_test.go # sqlmock + GORM integration tests
-    └── mocks/
-        └── user_repository_mock.go  # Manual mock (nil-safe)
+internal/
+├── modules/users/
+│   ├── services/
+│   │   ├── user_service.go
+│   │   └── user_service_test.go      # Table-driven unit tests (mock repo & hasher)
+│   ├── repositories/
+│   │   ├── user_repository.go
+│   │   ├── user_repository_test.go   # sqlmock + GORM tests
+│   │   └── mocks/user_repository_mock.go
+│   └── infrastructure/security/
+│       └── bcrypt_hasher_test.go
+├── modules/auth/
+│   ├── services/auth_service_test.go
+│   └── infrastructure/security/*_test.go
+├── shared/middleware/auth_middleware_test.go
+├── shared/httpx/error_mapper_test.go
+├── infrastructure/config/config_test.go
+└── seeder/user_seeder_test.go
 ```
 
 ---

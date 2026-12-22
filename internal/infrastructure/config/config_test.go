@@ -16,6 +16,9 @@ func TestLoadConfigMapsApplicationAuthAndSeedEnvironment(t *testing.T) {
 	t.Setenv("SEED_ADMIN_EMAIL", "ADMIN@EXAMPLE.COM")
 	t.Setenv("SEED_ADMIN_USERNAME", "Test Admin")
 	t.Setenv("SEED_ADMIN_PASSWORD", "test-admin-password")
+	t.Setenv("SEED_SAMPLE_USER_EMAIL", "sample@example.com")
+	t.Setenv("SEED_SAMPLE_USER_USERNAME", "SampleUser")
+	t.Setenv("SEED_SAMPLE_USER_PASSWORD", "test-sample-password")
 	t.Setenv("ALLOW_ADMIN_SEED", "true")
 
 	cfg, err := LoadConfig("configs/config.yaml")
@@ -28,6 +31,9 @@ func TestLoadConfigMapsApplicationAuthAndSeedEnvironment(t *testing.T) {
 	assert.Equal(t, "ADMIN@EXAMPLE.COM", cfg.Seed.AdminEmail)
 	assert.Equal(t, "Test Admin", cfg.Seed.AdminUsername)
 	assert.Equal(t, "test-admin-password", cfg.Seed.AdminPassword)
+	assert.Equal(t, "sample@example.com", cfg.Seed.SampleUserEmail)
+	assert.Equal(t, "SampleUser", cfg.Seed.SampleUserUsername)
+	assert.Equal(t, "test-sample-password", cfg.Seed.SampleUserPassword)
 	assert.True(t, cfg.Seed.AllowProduction)
 }
 

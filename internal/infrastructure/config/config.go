@@ -39,10 +39,13 @@ type AuthConfig struct {
 }
 
 type SeedConfig struct {
-	AdminEmail      string `mapstructure:"admin_email"`
-	AdminUsername   string `mapstructure:"admin_username"`
-	AdminPassword   string `mapstructure:"admin_password"`
-	AllowProduction bool   `mapstructure:"allow_production"`
+	AdminEmail         string `mapstructure:"admin_email"`
+	AdminUsername      string `mapstructure:"admin_username"`
+	AdminPassword      string `mapstructure:"admin_password"`
+	AllowProduction    bool   `mapstructure:"allow_production"`
+	SampleUserEmail    string `mapstructure:"sample_user_email"`
+	SampleUserUsername string `mapstructure:"sample_user_username"`
+	SampleUserPassword string `mapstructure:"sample_user_password"`
 }
 
 var GlobalConfig *Config
@@ -122,6 +125,9 @@ func LoadConfig(configPath string) (*Config, error) {
 	setStringEnv(v, "SEED_ADMIN_EMAIL", "seed.admin_email")
 	setStringEnv(v, "SEED_ADMIN_USERNAME", "seed.admin_username")
 	setStringEnv(v, "SEED_ADMIN_PASSWORD", "seed.admin_password")
+	setStringEnv(v, "SEED_SAMPLE_USER_EMAIL", "seed.sample_user_email")
+	setStringEnv(v, "SEED_SAMPLE_USER_USERNAME", "seed.sample_user_username")
+	setStringEnv(v, "SEED_SAMPLE_USER_PASSWORD", "seed.sample_user_password")
 	if value := v.GetString("ALLOW_ADMIN_SEED"); value != "" {
 		v.Set("seed.allow_production", v.GetBool("ALLOW_ADMIN_SEED"))
 	}
