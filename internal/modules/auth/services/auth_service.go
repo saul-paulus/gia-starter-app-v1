@@ -10,8 +10,6 @@ import (
 	"gia-starter-app-V1/internal/modules/auth/dto"
 	"gia-starter-app-V1/internal/modules/auth/ports"
 	appErrors "gia-starter-app-V1/internal/shared/errors"
-
-	"gorm.io/gorm"
 )
 
 type AuthService interface {
@@ -42,7 +40,7 @@ func NewAuthService(deps Dependencies) AuthService {
 func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	user, err := s.deps.Repository.FindByEmail(ctx, email)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, ports.ErrNotFound) {
 		return nil, invalidCredentialsError()
 	}
 	if err != nil {
@@ -66,7 +64,7 @@ func (s *authService) Refresh(ctx context.Context, req dto.RefreshRequest) (*dto
 	hash := domain.HashRefreshToken(rawToken)
 
 	stored, err := s.deps.RefreshTokens.FindByHash(ctx, hash)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, ports.ErrNotFound) {
 		return nil, invalidRefreshTokenError()
 	}
 	if err != nil {
@@ -78,7 +76,7 @@ func (s *authService) Refresh(ctx context.Context, req dto.RefreshRequest) (*dto
 	}
 
 	user, err := s.deps.Repository.FindByID(ctx, stored.UserID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, ports.ErrNotFound) {
 		return nil, invalidRefreshTokenError()
 	}
 	if err != nil {

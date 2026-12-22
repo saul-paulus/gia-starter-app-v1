@@ -65,20 +65,23 @@ func SetupRouter(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 
 	v1 := r.Group("/api/v1")
 	{
-		// @Summary      Health check
-		// @Description  Memeriksa apakah aplikasi sedang berjalan dengan normal
-		// @Tags         System
-		// @Produce      json
-		// @Success      200  {object}  response.Response
-		// @Router       /health [get]
-		v1.GET("/health", func(c *gin.Context) {
-			res := response.ApiSuccessResponse(http.StatusOK, "Health check OK", gin.H{
-				"status": "UP OK",
-			})
-			c.JSON(http.StatusOK, res)
-		})
+		v1.GET("/health", healthCheck)
 
 		authModule.Register(v1, authenticate, loginRateLimit)
 		usersModule.Register(v1, authenticate, adminOnly)
 	}
+}
+
+// HealthCheck godoc
+// @Summary      Health check
+// @Description  Memeriksa apakah aplikasi sedang berjalan dengan normal
+// @Tags         System
+// @Produce      json
+// @Success      200  {object}  response.Response
+// @Router       /health [get]
+func healthCheck(c *gin.Context) {
+	res := response.ApiSuccessResponse(http.StatusOK, "Health check OK", gin.H{
+		"status": "UP OK",
+	})
+	c.JSON(http.StatusOK, res)
 }

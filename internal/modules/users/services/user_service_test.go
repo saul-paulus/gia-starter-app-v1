@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
 	"gia-starter-app-V1/internal/modules/users/domain"
 	"gia-starter-app-V1/internal/modules/users/dto"
+	"gia-starter-app-V1/internal/modules/users/ports"
 	"gia-starter-app-V1/internal/modules/users/repositories/mocks"
 	"gia-starter-app-V1/internal/shared/constant"
 	appErrors "gia-starter-app-V1/internal/shared/errors"
@@ -15,7 +17,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 type stubHasher struct {
@@ -46,7 +47,7 @@ func TestCreateUserSuccess(t *testing.T) {
 	mockRepo := &mocks.UsersRepositoryMock{
 		FindByEmailUserFunc: func(_ context.Context, email string) (*domain.User, error) {
 			assert.Equal(t, "john@example.com", email)
-			return nil, gorm.ErrRecordNotFound
+			return nil, ports.ErrNotFound
 		},
 		CreateUserFunc: func(_ context.Context, user domain.User) error {
 			createdUser = &user
@@ -69,7 +70,7 @@ func TestCreateUserSuccess(t *testing.T) {
 func TestCreateUserAllowsEmptyUserWithRecordNotFound(t *testing.T) {
 	mockRepo := &mocks.UsersRepositoryMock{
 		FindByEmailUserFunc: func(context.Context, string) (*domain.User, error) {
-			return &domain.User{}, gorm.ErrRecordNotFound
+			return &domain.User{}, ports.ErrNotFound
 		},
 		CreateUserFunc: func(context.Context, domain.User) error { return nil },
 	}
@@ -100,7 +101,7 @@ func TestCreateUserErrors(t *testing.T) {
 		{
 			name: "find email database error",
 			mockFindEmail: func(context.Context, string) (*domain.User, error) {
-				return nil, gorm.ErrInvalidDB
+				return nil, errors.New("db error")
 			},
 			hasher:     &stubHasher{},
 			wantStatus: http.StatusInternalServerError,
@@ -109,10 +110,10 @@ func TestCreateUserErrors(t *testing.T) {
 		{
 			name: "create database error",
 			mockFindEmail: func(context.Context, string) (*domain.User, error) {
-				return nil, gorm.ErrRecordNotFound
+				return nil, ports.ErrNotFound
 			},
 			mockCreate: func(context.Context, domain.User) error {
-				return gorm.ErrInvalidDB
+				return errors.New("db error")
 			},
 			hasher:     &stubHasher{},
 			wantStatus: http.StatusInternalServerError,
@@ -121,7 +122,7 @@ func TestCreateUserErrors(t *testing.T) {
 		{
 			name: "concurrent duplicate email",
 			mockFindEmail: func(context.Context, string) (*domain.User, error) {
-				return nil, gorm.ErrRecordNotFound
+				return nil, ports.ErrNotFound
 			},
 			mockCreate: func(context.Context, domain.User) error {
 				return &pgconn.PgError{Code: "23505", ConstraintName: "users_email_key"}
@@ -133,7 +134,7 @@ func TestCreateUserErrors(t *testing.T) {
 		{
 			name: "duplicate username",
 			mockFindEmail: func(context.Context, string) (*domain.User, error) {
-				return nil, gorm.ErrRecordNotFound
+				return nil, ports.ErrNotFound
 			},
 			mockCreate: func(context.Context, domain.User) error {
 				return &pgconn.PgError{Code: "23505", ConstraintName: "users_username_key"}

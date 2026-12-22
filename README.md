@@ -84,7 +84,7 @@ graph TD
     Bootstrap --> Infra
 ```
 
-Dependencies point **inward**: `domain` has no Gin/GORM/JWT/bcrypt imports, and `services` never import concrete adapters.
+Dependencies point **inward**: `domain` has no Gin/GORM/JWT/bcrypt imports, and `services` never import concrete adapters. Driver-specific not-found errors are translated to `ports.ErrNotFound` by repository adapters.
 
 ### Layer Responsibilities
 
@@ -220,6 +220,9 @@ gia-starter-app-V1/
    > [!NOTE]
    > The rate limiter is in-memory and keyed by the direct peer IP (`RemoteIP`), so `X-Forwarded-For` cannot bypass it. For multi-instance deployments, replace `ratelimit.MemoryLimiter` with a shared store behind the `middleware.RateLimiter` port, and configure trusted proxies explicitly if needed.
 
+   > [!NOTE]
+   > `Makefile` memuat `.env` otomatis untuk perintah `make migrate-*` (karena `dbconfig.yml` memakai `${DB_*}` dari environment shell). Aplikasi Go (`cmd/api`, `cmd/seed`) membaca `.env` dan YAML via Viper.
+
 3. **Run Migrations**
 
    ```bash
@@ -241,6 +244,9 @@ gia-starter-app-V1/
    # With hot-reload (recommended for development)
    air
    ```
+
+   > [!NOTE]
+   > `.air.toml` masuk `.gitignore`; pada clone bersih jalankan `air init` terlebih dahulu jika file tersebut belum ada.
 
 The server starts at **`http://localhost:8081`** (configurable via `APP_PORT`).
 
@@ -293,7 +299,7 @@ SEED_SAMPLE_USER_USERNAME=SampleUser
 SEED_SAMPLE_USER_PASSWORD= # 12–72 bytes
 ```
 
-- Leave all three empty to skip.
+- Leave **all three empty** to skip; if any is set, all three are required (including a 12–72 byte password).
 - Automatically skipped when `APP_ENV=production`, even if `ALLOW_ADMIN_SEED=true`.
 - Same validation (email, username 3–100 chars, password 12–72 bytes) and idempotency as the admin seeder.
 
@@ -324,8 +330,8 @@ internal/modules/product/
 ```
 
 > [!TIP]
-> After generating a module, register it in `internal/delivery/http/router.go` by initializing `NewModule(db)` and calling `.Register(v1)`.
-> The generated scaffold follows the older module layout; to align with this project's Clean Architecture, add `ports/`, `infrastructure/{persistence,security}`, pure domain entities/mappers, and `httpx.WriteError` wiring as done in `users` and `auth`.
+> After generating a module, register it in `internal/delivery/http/router.go` by initializing `NewModule(db)` and calling `.Register(v1, authenticate, adminOnly)` (atau middleware yang dibutuhkan modul tersebut).
+> The generated scaffold follows the older module layout (`Register(r *gin.RouterGroup)`); to align with this project's Clean Architecture, add `ports/`, `infrastructure/{persistence,security}`, pure domain entities/mappers, `ports.ErrNotFound` mapping, dan `httpx.WriteError` wiring as done in `users` and `auth`.
 
 ---
 
@@ -463,7 +469,7 @@ Gunakan `data.access_token` pada header `Authorization: Bearer <token>` untuk en
 | Method   | Endpoint           | Deskripsi                                       | Auth |
 | :------: | :----------------- | :---------------------------------------------- | :--- |
 | `POST`   | `/api/v1/users`    | Registrasi publik dengan role user (`RoleUser`)  | Publik |
-| `GET`    | `/api/v1/users`    | Daftar semua user aktif (belum soft-deleted)     | Admin |
+| `GET`    | `/api/v1/users`    | Daftar semua user belum soft-deleted (termasuk `is_active=false`) | Admin |
 | `GET`    | `/api/v1/users/:id`| Detail user berdasarkan ID                       | Admin |
 | `PUT`    | `/api/v1/users/:id`| Update sebagian field user                       | Admin |
 | `DELETE` | `/api/v1/users/:id`| Soft-delete user (mengisi `deleted_at`)           | Admin |
@@ -522,7 +528,7 @@ Responses:
 
 **`GET /api/v1/users/:id`** — `200` dengan `data` user, atau `400 VALIDATION_ERROR` (ID bukan angka positif) / `404 NOT_FOUND`.
 
-**`PUT /api/v1/users/:id`** — body opsional (field yang tidak dikirim tidak berubah):
+**`PUT /api/v1/users/:id`** — body JSON wajib (minimal `{}`); field yang tidak dikirim tidak berubah:
 
 ```json
 {
@@ -598,7 +604,7 @@ go test ./internal/modules/users/... -cover
 Approximate coverage saat ini:
 
 - **Users repository**: `100%`
-- **Services**: `~88–90%` (auth & users)
+- **Services**: `~82–88%` (users `82.2%`, auth `87.5%`)
 - **Security adapters**: `~80–84%`
 - **Rate limiter**: `100%`
 
@@ -607,9 +613,11 @@ Approximate coverage saat ini:
 ```text
 internal/
 ├── modules/users/
+│   ├── http/users_handler_test.go   # CRUD handler tests
 │   ├── services/
 │   │   ├── user_service.go
-│   │   └── user_service_test.go      # Table-driven unit tests (mock repo & hasher)
+│   │   ├── user_service_test.go      # Registration unit tests (mock ports)
+│   │   └── user_crud_test.go         # Get/List/Update/Delete unit tests
 │   ├── repositories/
 │   │   ├── user_repository.go
 │   │   ├── user_repository_test.go   # sqlmock + GORM tests
@@ -617,10 +625,11 @@ internal/
 │   └── infrastructure/security/
 │       └── bcrypt_hasher_test.go
 ├── modules/auth/
+│   ├── http/auth_handler_test.go
 │   ├── services/auth_service_test.go
 │   └── infrastructure/
 │       ├── security/*_test.go       # JWT issuer/parser, refresh generator, bcrypt
-│       └── persistence/*_test.go    # Refresh token & revocation stores (sqlmock)
+│       └── persistence/*_test.go    # Account repo, refresh & revocation stores (sqlmock)
 ├── shared/middleware/               # Auth/revocation, role, rate-limit tests
 ├── shared/httpx/error_mapper_test.go
 ├── infrastructure/ratelimit/memory_limiter_test.go

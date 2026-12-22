@@ -16,7 +16,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 type stubClock struct{ now time.Time }
@@ -120,7 +119,7 @@ func (s *stubRefreshTokenStore) FindByHash(_ context.Context, tokenHash string) 
 	if rec, ok := s.records[tokenHash]; ok {
 		return rec, nil
 	}
-	return nil, gorm.ErrRecordNotFound
+	return nil, ports.ErrNotFound
 }
 
 func (s *stubRefreshTokenStore) Rotate(_ context.Context, oldHash, newHash string, userID uint, newExpiresAt, now time.Time) error {
@@ -237,7 +236,7 @@ func TestLoginErrors(t *testing.T) {
 	}{
 		{
 			name:       "email not found",
-			findUser:   func() (*domain.AuthAccount, error) { return nil, gorm.ErrRecordNotFound },
+			findUser:   func() (*domain.AuthAccount, error) { return nil, ports.ErrNotFound },
 			verifier:   &stubPasswordVerifier{},
 			issuer:     &stubTokenIssuer{},
 			wantStatus: http.StatusUnauthorized,
@@ -245,7 +244,7 @@ func TestLoginErrors(t *testing.T) {
 		},
 		{
 			name:       "database error",
-			findUser:   func() (*domain.AuthAccount, error) { return nil, gorm.ErrInvalidDB },
+			findUser:   func() (*domain.AuthAccount, error) { return nil, errors.New("db error") },
 			verifier:   &stubPasswordVerifier{},
 			issuer:     &stubTokenIssuer{},
 			wantStatus: http.StatusInternalServerError,

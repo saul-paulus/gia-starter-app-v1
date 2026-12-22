@@ -8,6 +8,7 @@ import (
 
 	"gia-starter-app-V1/internal/modules/users/domain"
 	"gia-starter-app-V1/internal/modules/users/dto"
+	"gia-starter-app-V1/internal/modules/users/ports"
 	"gia-starter-app-V1/internal/modules/users/repositories/mocks"
 	"gia-starter-app-V1/internal/shared/constant"
 	appErrors "gia-starter-app-V1/internal/shared/errors"
@@ -15,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 var pgErrUniqueUsername = pgconn.PgError{Code: "23505", ConstraintName: "users_username_key"}
@@ -50,7 +50,7 @@ func TestGetUser(t *testing.T) {
 	assert.True(t, res.IsActive)
 
 	notFound := NewUsersService(&mocks.UsersRepositoryMock{
-		FindByIDFunc: func(context.Context, uint) (*domain.User, error) { return nil, gorm.ErrRecordNotFound },
+		FindByIDFunc: func(context.Context, uint) (*domain.User, error) { return nil, ports.ErrNotFound },
 	}, &stubHasher{})
 	_, err = notFound.GetUser(context.Background(), 99)
 	assert.ErrorIs(t, err, appErrors.ErrNotFound)
@@ -130,7 +130,7 @@ func TestUpdateUserGuardsAndConflicts(t *testing.T) {
 		},
 		{
 			name: "target not found", actingID: 1, targetID: 99,
-			findByID:   func(context.Context, uint) (*domain.User, error) { return nil, gorm.ErrRecordNotFound },
+			findByID:   func(context.Context, uint) (*domain.User, error) { return nil, ports.ErrNotFound },
 			wantStatus: http.StatusNotFound, wantCode: appErrors.ErrNotFound.Code,
 		},
 		{
@@ -208,7 +208,7 @@ func TestDeleteUser(t *testing.T) {
 	assert.Equal(t, "FORBIDDEN", appErr.Code)
 
 	notFound := NewUsersService(&mocks.UsersRepositoryMock{
-		FindByIDFunc: func(context.Context, uint) (*domain.User, error) { return nil, gorm.ErrRecordNotFound },
+		FindByIDFunc: func(context.Context, uint) (*domain.User, error) { return nil, ports.ErrNotFound },
 	}, &stubHasher{})
 	assert.ErrorIs(t, notFound.DeleteUser(context.Background(), 1, 99), appErrors.ErrNotFound)
 }

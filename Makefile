@@ -1,19 +1,20 @@
 MIGRATE_BIN=$(HOME)/go/bin/sql-migrate
+# sql-migrate reads ${DB_*} from the shell environment; load .env so `make migrate-*` works after `cp .env.example .env`.
+LOAD_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi;
 
 .PHONY: migrate-up migrate-down migrate-new migrate-status
 
 migrate-up:
-	$(MIGRATE_BIN) up -config=dbconfig.yml -env=development
-
+	@$(LOAD_ENV) $(MIGRATE_BIN) up -config=dbconfig.yml -env=development
 
 migrate-down:
-	@$(MIGRATE_BIN) down -config=dbconfig.yml -env=development
+	@$(LOAD_ENV) $(MIGRATE_BIN) down -config=dbconfig.yml -env=development
 
 migrate-new:
-	@$(MIGRATE_BIN) new -config=dbconfig.yml -env=development $(name)
+	@$(LOAD_ENV) $(MIGRATE_BIN) new -config=dbconfig.yml -env=development $(name)
 
 migrate-status:
-	@$(MIGRATE_BIN) status -config=dbconfig.yml -env=development
+	@$(LOAD_ENV) $(MIGRATE_BIN) status -config=dbconfig.yml -env=development
 
 make-module:
 	@go run cmd/cli/main.go make:module $(name)

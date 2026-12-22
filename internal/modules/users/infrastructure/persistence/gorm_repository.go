@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gia-starter-app-V1/internal/modules/users/domain"
@@ -25,6 +26,9 @@ func (r *GormUserRepository) CreateUser(ctx context.Context, user domain.User) e
 func (r *GormUserRepository) FindByEmailUser(ctx context.Context, email string) (*domain.User, error) {
 	var model UserModel
 	if err := r.db.WithContext(ctx).Where("email = ?", email).First(&model).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ports.ErrNotFound
+		}
 		return nil, err
 	}
 	return ToDomain(&model), nil
@@ -33,6 +37,9 @@ func (r *GormUserRepository) FindByEmailUser(ctx context.Context, email string) 
 func (r *GormUserRepository) FindByID(ctx context.Context, id uint) (*domain.User, error) {
 	var model UserModel
 	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&model).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ports.ErrNotFound
+		}
 		return nil, err
 	}
 	return ToDomain(&model), nil
@@ -69,7 +76,7 @@ func (r *GormUserRepository) UpdateUser(ctx context.Context, user domain.User) e
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+		return ports.ErrNotFound
 	}
 	return nil
 }
@@ -80,7 +87,7 @@ func (r *GormUserRepository) DeleteUser(ctx context.Context, id uint) error {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+		return ports.ErrNotFound
 	}
 	return nil
 }

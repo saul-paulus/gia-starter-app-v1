@@ -14,7 +14,6 @@ import (
 	appErrors "gia-starter-app-V1/internal/shared/errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/gorm"
 )
 
 type UsersService interface {
@@ -45,7 +44,7 @@ func (u *usersService) CreateUser(ctx context.Context, req dto.CreateUser) error
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	existing, err := u.repo.FindByEmailUser(ctx, email)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil && !errors.Is(err, ports.ErrNotFound) {
 		return appErrors.ErrInternal
 	}
 	if err == nil && existing != nil {
@@ -72,7 +71,7 @@ func (u *usersService) CreateUser(ctx context.Context, req dto.CreateUser) error
 
 func (u *usersService) GetUser(ctx context.Context, id uint) (*dto.UserResponse, error) {
 	user, err := u.repo.FindByID(ctx, id)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, ports.ErrNotFound) {
 		return nil, appErrors.ErrNotFound
 	}
 	if err != nil || user == nil || user.ID == 0 {
@@ -103,7 +102,7 @@ func (u *usersService) UpdateUser(ctx context.Context, actingUserID, id uint, re
 	}
 
 	current, err := u.repo.FindByID(ctx, id)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, ports.ErrNotFound) {
 		return nil, appErrors.ErrNotFound
 	}
 	if err != nil || current == nil || current.ID == 0 {
@@ -128,7 +127,7 @@ func (u *usersService) UpdateUser(ctx context.Context, actingUserID, id uint, re
 			return nil, validationError("invalid user request")
 		}
 		existing, err := u.repo.FindByEmailUser(ctx, email)
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err != nil && !errors.Is(err, ports.ErrNotFound) {
 			return nil, appErrors.ErrInternal
 		}
 		if err == nil && existing != nil && existing.ID != id {
@@ -164,7 +163,7 @@ func (u *usersService) UpdateUser(ctx context.Context, actingUserID, id uint, re
 	updated.UpdatedAt = time.Now()
 
 	if err := u.repo.UpdateUser(ctx, updated); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, ports.ErrNotFound) {
 			return nil, appErrors.ErrNotFound
 		}
 		return nil, mapUserConflictError(err)
@@ -185,7 +184,7 @@ func (u *usersService) DeleteUser(ctx context.Context, actingUserID, id uint) er
 		return err
 	}
 	if err := u.repo.DeleteUser(ctx, id); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, ports.ErrNotFound) {
 			return appErrors.ErrNotFound
 		}
 		return appErrors.ErrInternal

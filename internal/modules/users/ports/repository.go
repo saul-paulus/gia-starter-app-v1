@@ -2,9 +2,14 @@ package ports
 
 import (
 	"context"
+	"errors"
 
 	"gia-starter-app-V1/internal/modules/users/domain"
 )
+
+// ErrNotFound is the persistence-agnostic sentinel returned when a user does not exist.
+// Infrastructure adapters map their driver-specific not-found errors to this sentinel.
+var ErrNotFound = errors.New("user not found")
 
 type UserRepository interface {
 	CreateUser(ctx context.Context, user domain.User) error

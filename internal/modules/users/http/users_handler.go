@@ -24,7 +24,7 @@ func NewUsersHandler(usersService services.UsersService) *UsersHandler {
 
 // Index godoc
 // @Summary      List users
-// @Description  Returns all non-deleted users (admin only)
+// @Description  Returns all non-deleted users, including inactive accounts (admin only)
 // @Tags         Users
 // @Produce      json
 // @Security     BearerAuth

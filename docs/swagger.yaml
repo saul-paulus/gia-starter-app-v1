@@ -357,9 +357,23 @@ paths:
       summary: Refresh access token
       tags:
       - Auth
+  /health:
+    get:
+      description: Memeriksa apakah aplikasi sedang berjalan dengan normal
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: Health check
+      tags:
+      - System
   /users:
     get:
-      description: Returns all non-deleted users (admin only)
+      description: Returns all non-deleted users, including inactive accounts (admin
+        only)
       produces:
       - application/json
       responses:

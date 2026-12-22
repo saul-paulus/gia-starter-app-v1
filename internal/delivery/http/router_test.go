@@ -70,6 +70,14 @@ func TestSwaggerAccessControl(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.Code)
 }
 
+func TestHealthCheck(t *testing.T) {
+	router, _ := testRouter(t, testConfig())
+	resp := httptest.NewRecorder()
+	router.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil))
+	assert.Equal(t, http.StatusOK, resp.Code)
+	assert.Contains(t, resp.Body.String(), `"status":"UP OK"`)
+}
+
 func TestLoginRateLimitApplied(t *testing.T) {
 	router, _ := testRouter(t, testConfig())
 

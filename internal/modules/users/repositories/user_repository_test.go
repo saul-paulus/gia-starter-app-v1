@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gia-starter-app-V1/internal/modules/users/domain"
+	"gia-starter-app-V1/internal/modules/users/ports"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
@@ -91,11 +92,12 @@ func TestCreateUser(t *testing.T) {
 
 func TestFindByEmailUser(t *testing.T) {
 	tests := []struct {
-		name     string
-		email    string
-		setup    func(mock sqlmock.Sqlmock)
-		wantErr  bool
-		wantUser *domain.User
+		name      string
+		email     string
+		setup     func(mock sqlmock.Sqlmock)
+		wantErr   bool
+		wantErrIs error
+		wantUser  *domain.User
 	}{
 		{
 			name:  "success - user ditemukan",
@@ -121,7 +123,8 @@ func TestFindByEmailUser(t *testing.T) {
 					WithArgs("notfound@mail.com", 1).
 					WillReturnError(gorm.ErrRecordNotFound)
 			},
-			wantErr: true,
+			wantErr:   true,
+			wantErrIs: ports.ErrNotFound,
 		},
 		{
 			name:  "error - database error",
@@ -147,6 +150,9 @@ func TestFindByEmailUser(t *testing.T) {
 
 			if tc.wantErr {
 				assert.Error(t, err)
+				if tc.wantErrIs != nil {
+					assert.ErrorIs(t, err, tc.wantErrIs)
+				}
 				assert.Nil(t, user)
 			} else {
 				require.NoError(t, err)
@@ -215,7 +221,7 @@ func TestUpdateUserNotFound(t *testing.T) {
 	mock.ExpectCommit()
 
 	err := repo.UpdateUser(context.Background(), domain.User{ID: 99, Username: "x", Email: "x@y.com", RoleID: 2})
-	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, err, ports.ErrNotFound)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
