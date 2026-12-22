@@ -21,6 +21,7 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 - [🛠️ CLI Module Generator](#️-cli-module-generator)
 - [📚 API Documentation](#-api-documentation)
 - [🧪 Testing](#-testing)
+- [🧩 Menambah Module Baru](use-flow.md)
 - [📄 License](#-license)
 
 ---
@@ -332,6 +333,8 @@ internal/modules/product/
 > [!TIP]
 > After generating a module, register it in `internal/delivery/http/router.go` by initializing `NewModule(db)` and calling `.Register(v1, authenticate, adminOnly)` (atau middleware yang dibutuhkan modul tersebut).
 > The generated scaffold follows the older module layout (`Register(r *gin.RouterGroup)`); to align with this project's Clean Architecture, add `ports/`, `infrastructure/{persistence,security}`, pure domain entities/mappers, `ports.ErrNotFound` mapping, dan `httpx.WriteError` wiring as done in `users` and `auth`.
+>
+> Untuk panduan lengkap dari migrasi, ports/adapters, service, handler, tes, hingga Swagger & README, lihat **[use-flow.md](use-flow.md)** (contoh modul `product`).
 
 ---
 
