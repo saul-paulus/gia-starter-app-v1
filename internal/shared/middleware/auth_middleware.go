@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"errors"
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,8 +12,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
-	"gorm.io/gorm"
 )
+
+type UserAuthorizer interface {
+	Authorize(ctx context.Context, userID uint, allowedRoles ...int) (int, error)
+}
 
 func Authenticate(secret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -52,14 +55,9 @@ func Authenticate(secret string) gin.HandlerFunc {
 	}
 }
 
-// RequireRoles verifies the user's current status and role in the database.
+// RequireRoles verifies the user's current status and role via an authorizer port.
 // This prevents a valid token from retaining access after deactivation or a role change.
-func RequireRoles(db *gorm.DB, roles ...int) gin.HandlerFunc {
-	allowedRoles := make(map[int]struct{}, len(roles))
-	for _, role := range roles {
-		allowedRoles[role] = struct{}{}
-	}
-
+func RequireRoles(authorizer UserAuthorizer, roles ...int) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userIDValue, exists := c.Get(sharedAuth.UserIDContextKey)
 		userID, ok := userIDValue.(uint)
@@ -68,34 +66,17 @@ func RequireRoles(db *gorm.DB, roles ...int) gin.HandlerFunc {
 			return
 		}
 
-		var user struct {
-			RoleID   int  `gorm:"column:id_role"`
-			IsActive bool `gorm:"column:is_active"`
-		}
-		err := db.WithContext(c.Request.Context()).
-			Table("users").
-			Select("id_role", "is_active").
-			Where("id = ?", userID).
-			Take(&user).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			abortWithAuthError(c, appErrors.ErrUnauthorized)
-			return
-		}
+		roleID, err := authorizer.Authorize(c.Request.Context(), userID, roles...)
 		if err != nil {
+			if appErr, ok := err.(*appErrors.AppError); ok {
+				abortWithAuthError(c, appErr)
+				return
+			}
 			abortWithAuthError(c, appErrors.ErrInternal)
 			return
 		}
-		if !user.IsActive {
-			abortWithAuthError(c, appErrors.ErrForbidden)
-			return
-		}
 
-		c.Set(sharedAuth.UserRoleContextKey, user.RoleID)
-		if _, allowed := allowedRoles[user.RoleID]; !allowed {
-			abortWithAuthError(c, appErrors.ErrForbidden)
-			return
-		}
-
+		c.Set(sharedAuth.UserRoleContextKey, roleID)
 		c.Next()
 	}
 }

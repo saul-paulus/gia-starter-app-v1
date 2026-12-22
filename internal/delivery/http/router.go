@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	_ "gia-starter-app-V1/docs"
+	"gia-starter-app-V1/internal/infrastructure/authorization"
 	"gia-starter-app-V1/internal/infrastructure/config"
 	"gia-starter-app-V1/internal/modules/auth"
 	"gia-starter-app-V1/internal/modules/users"
@@ -40,8 +41,9 @@ func SetupRouter(r *gin.Engine, db *gorm.DB, authConfig *config.AuthConfig) {
 
 	usersModule := users.NewModule(db)
 	authModule := auth.NewModule(db, authConfig)
+	authorizer := authorization.NewGormUserAuthorizer(db)
 	authenticate := middleware.Authenticate(authConfig.JWTSecret)
-	adminOnly := middleware.RequireRoles(db, constant.RoleAdmin)
+	adminOnly := middleware.RequireRoles(authorizer, constant.RoleAdmin)
 
 	v1 := r.Group("/api/v1")
 	{
