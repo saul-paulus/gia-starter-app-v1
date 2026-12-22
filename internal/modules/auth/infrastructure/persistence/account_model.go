@@ -1,14 +1,19 @@
 package persistence
 
-import "gia-starter-app-V1/internal/modules/auth/domain"
+import (
+	"gia-starter-app-V1/internal/modules/auth/domain"
+
+	"gorm.io/gorm"
+)
 
 // AccountModel is the GORM persistence model for the users table.
 type AccountModel struct {
-	ID       uint
-	Email    string
-	Password string
-	RoleID   int `gorm:"column:id_role"`
-	IsActive bool
+	ID        uint
+	Email     string
+	Password  string
+	RoleID    int `gorm:"column:id_role"`
+	IsActive  bool
+	DeletedAt gorm.DeletedAt
 }
 
 func (AccountModel) TableName() string {

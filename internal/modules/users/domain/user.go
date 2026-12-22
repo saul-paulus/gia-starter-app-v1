@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -14,6 +15,8 @@ type User struct {
 	RoleID       int
 	IsActive     bool
 	PasswordHash PasswordHash
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type PasswordHash string

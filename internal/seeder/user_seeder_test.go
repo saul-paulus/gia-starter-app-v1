@@ -147,7 +147,7 @@ func TestSeedSampleUserCreatesUserAndIsIdempotent(t *testing.T) {
 		WillReturnError(gorm.ErrRecordNotFound)
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "users"`)).
-		WithArgs(cfg.SampleUserUsername, cfg.SampleUserEmail, sqlmock.AnyArg(), 2, true, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(cfg.SampleUserUsername, cfg.SampleUserEmail, sqlmock.AnyArg(), 2, true, sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(2))
 	mock.ExpectCommit()
 

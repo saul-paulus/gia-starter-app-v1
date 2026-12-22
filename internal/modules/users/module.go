@@ -24,8 +24,14 @@ func NewModule(db *gorm.DB) *Module {
 }
 
 func (m *Module) Register(r *gin.RouterGroup, authenticate, adminOnly gin.HandlerFunc) {
-	group := r.Group("/users")
+	// Public registration creates a regular (non-admin) user.
+	public := r.Group("/users")
+	public.POST("", m.handler.CreateUserHandler)
 
-	group.POST("", m.handler.CreateUserHandler)
-	group.GET("", authenticate, adminOnly, m.handler.Index)
+	// User management requires a valid admin token.
+	admin := r.Group("/users", authenticate, adminOnly)
+	admin.GET("", m.handler.Index)
+	admin.GET("/:id", m.handler.GetUserHandler)
+	admin.PUT("/:id", m.handler.UpdateUserHandler)
+	admin.DELETE("/:id", m.handler.DeleteUserHandler)
 }

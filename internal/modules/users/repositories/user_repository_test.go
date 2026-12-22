@@ -15,6 +15,12 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	findByEmailQuery = `SELECT * FROM "users" WHERE email = $1 AND "users"."deleted_at" IS NULL ORDER BY "users"."id" LIMIT $2`
+	findByIDQuery    = `SELECT * FROM "users" WHERE id = $1 AND "users"."deleted_at" IS NULL ORDER BY "users"."id" LIMIT $2`
+	findAllQuery     = `SELECT * FROM "users" WHERE "users"."deleted_at" IS NULL ORDER BY id ASC`
+)
+
 func setupMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock, *sql.DB) {
 	t.Helper()
 
@@ -26,6 +32,12 @@ func setupMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock, *sql.DB) {
 	require.NoError(t, err, "gagal membuka koneksi GORM dengan sqlmock")
 
 	return db, mock, sqlDB
+}
+
+func expectInsertUser(mock sqlmock.Sqlmock, username, email, password string, roleID int) {
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "users"`)).
+		WithArgs(username, email, password, roleID, true, sqlmock.AnyArg(), sqlmock.AnyArg(), nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
 }
 
 func TestCreateUser(t *testing.T) {
@@ -40,9 +52,7 @@ func TestCreateUser(t *testing.T) {
 			user: domain.User{Username: "saul", Email: "saul@mail.com", PasswordHash: "hashed_password", RoleID: 1},
 			setup: func(mock sqlmock.Sqlmock) {
 				mock.ExpectBegin()
-				mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "users"`)).
-					WithArgs("saul", "saul@mail.com", "hashed_password", 1, false, sqlmock.AnyArg(), sqlmock.AnyArg()).
-					WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+				expectInsertUser(mock, "saul", "saul@mail.com", "hashed_password", 1)
 				mock.ExpectCommit()
 			},
 			wantErr: false,
@@ -80,8 +90,6 @@ func TestCreateUser(t *testing.T) {
 }
 
 func TestFindByEmailUser(t *testing.T) {
-	const findQuery = `SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2`
-
 	tests := []struct {
 		name     string
 		email    string
@@ -95,7 +103,7 @@ func TestFindByEmailUser(t *testing.T) {
 			setup: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows([]string{"id", "username", "email", "password", "id_role", "is_active"}).
 					AddRow(1, "saul", "saul@mail.com", "hashed_password", 1, true)
-				mock.ExpectQuery(regexp.QuoteMeta(findQuery)).
+				mock.ExpectQuery(regexp.QuoteMeta(findByEmailQuery)).
 					WithArgs("saul@mail.com", 1).
 					WillReturnRows(rows)
 			},
@@ -109,7 +117,7 @@ func TestFindByEmailUser(t *testing.T) {
 			name:  "error - user tidak ditemukan (record not found)",
 			email: "notfound@mail.com",
 			setup: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(regexp.QuoteMeta(findQuery)).
+				mock.ExpectQuery(regexp.QuoteMeta(findByEmailQuery)).
 					WithArgs("notfound@mail.com", 1).
 					WillReturnError(gorm.ErrRecordNotFound)
 			},
@@ -119,7 +127,7 @@ func TestFindByEmailUser(t *testing.T) {
 			name:  "error - database error",
 			email: "saul@mail.com",
 			setup: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(regexp.QuoteMeta(findQuery)).
+				mock.ExpectQuery(regexp.QuoteMeta(findByEmailQuery)).
 					WithArgs("saul@mail.com", 1).
 					WillReturnError(sql.ErrConnDone)
 			},
@@ -152,4 +160,76 @@ func TestFindByEmailUser(t *testing.T) {
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
+}
+
+func TestFindByIDAndFindAll(t *testing.T) {
+	db, mock, sqlDB := setupMockDB(t)
+	defer sqlDB.Close()
+	repo := NewUsersRepository(db)
+
+	mock.ExpectQuery(regexp.QuoteMeta(findByIDQuery)).WithArgs(uint(1), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "username", "email", "password", "id_role", "is_active"}).
+			AddRow(1, "saul", "saul@mail.com", "hash", 1, true))
+	user, err := repo.FindByID(context.Background(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, "saul", user.Username)
+
+	mock.ExpectQuery(regexp.QuoteMeta(findAllQuery)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "username", "email", "password", "id_role", "is_active"}).
+			AddRow(1, "saul", "saul@mail.com", "hash", 1, true).
+			AddRow(2, "rio", "rio@mail.com", "hash2", 2, false))
+	users, err := repo.FindAll(context.Background())
+	require.NoError(t, err)
+	require.Len(t, users, 2)
+	assert.Equal(t, "rio", users[1].Username)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestUpdateUser(t *testing.T) {
+	db, mock, sqlDB := setupMockDB(t)
+	defer sqlDB.Close()
+	repo := NewUsersRepository(db)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE "users" SET`)).
+		WithArgs("new@mail.com", 2, false, "new-hash", sqlmock.AnyArg(), "new-name", uint(1)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	err := repo.UpdateUser(context.Background(), domain.User{
+		ID: 1, Username: "new-name", Email: "new@mail.com",
+		PasswordHash: "new-hash", RoleID: 2, IsActive: false,
+	})
+	require.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestUpdateUserNotFound(t *testing.T) {
+	db, mock, sqlDB := setupMockDB(t)
+	defer sqlDB.Close()
+	repo := NewUsersRepository(db)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE "users" SET`)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	err := repo.UpdateUser(context.Background(), domain.User{ID: 99, Username: "x", Email: "x@y.com", RoleID: 2})
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDeleteUserSoftDelete(t *testing.T) {
+	db, mock, sqlDB := setupMockDB(t)
+	defer sqlDB.Close()
+	repo := NewUsersRepository(db)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE "users" SET "deleted_at"=$1 WHERE id = $2 AND "users"."deleted_at" IS NULL`)).
+		WithArgs(sqlmock.AnyArg(), uint(2)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.DeleteUser(context.Background(), 2))
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

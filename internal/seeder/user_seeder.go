@@ -76,7 +76,7 @@ func validateSeedCredentials(prefix, email, username, password string) error {
 
 func createUserIfAbsent(db *gorm.DB, username, email, password string, roleID int) error {
 	var existing persistence.UserModel
-	err := db.Where("email = ?", email).First(&existing).Error
+	err := db.Unscoped().Where("email = ?", email).First(&existing).Error
 	if err == nil {
 		fmt.Printf("User with email %s already exists, skipping...\n", email)
 		return nil

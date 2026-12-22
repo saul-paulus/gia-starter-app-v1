@@ -33,6 +33,7 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 - **Brute-force Protection** — Fixed-window in-memory rate limiting on `/auth/login` and `/auth/refresh` with `429` + `Retry-After`
 - **Token Revocation (Logout)** — Logout revokes the current access token (`jti` denylist) and optionally the refresh token; refresh tokens are hashed (SHA-256) and rotated on use
 - **Protected Swagger UI** — Public outside production; in production requires an admin Bearer token, or can be disabled entirely via `SWAGGER_ENABLED=false`
+- **User CRUD** — Public registration plus admin-only list, detail, partial update, and soft-delete with safe DTOs (no password exposure) and self-modification guards
 - **RESTful API** — Built with the high-performance Gin framework
 - **Database Integration** — GORM with PostgreSQL and `context.Context` propagation across all layers
 - **Automated Migrations** — Versioned schema changes using `sql-migrate`
@@ -115,14 +116,14 @@ gia-starter-app-V1/
 │   ├── modules/                  # Feature modules (bounded contexts)
 │   │   ├── users/                # Users module
 │   │   │   ├── domain/           # Pure User entity, PasswordHash, validations
-│   │   │   ├── dto/              # Request DTOs with binding tags
-│   │   │   ├── http/             # HTTP handlers (CreateUser, Index)
+│   │   │   ├── dto/              # Request & public response DTOs
+│   │   │   ├── http/             # CRUD HTTP handlers
 │   │   │   ├── ports/            # UserRepository, PasswordHasher
 │   │   │   ├── infrastructure/
 │   │   │   │   ├── persistence/  # GORM UserModel + mapper + repository
 │   │   │   │   └── security/     # BcryptHasher adapter
 │   │   │   ├── repositories/     # Compatibility wrappers + mocks/
-│   │   │   ├── services/         # Registration use case
+│   │   │   ├── services/         # Registration & CRUD use cases
 │   │   │   └── module.go         # DI wiring: repo → hasher → service → handler
 │   │   │
 │   │   └── auth/                 # Auth module (login and JWT)
@@ -459,14 +460,31 @@ Gunakan `data.access_token` pada header `Authorization: Bearer <token>` untuk en
 
 #### 👤 Users
 
-| Method | Endpoint        | Deskripsi                                     |
-| :----: | :-------------- | :-------------------------------------------- |
-| `GET`  | `/api/v1/users` | Index users module — admin, butuh Bearer token |
-| `POST` | `/api/v1/users` | Registrasi publik dengan role user            |
+| Method   | Endpoint           | Deskripsi                                       | Auth |
+| :------: | :----------------- | :---------------------------------------------- | :--- |
+| `POST`   | `/api/v1/users`    | Registrasi publik dengan role user (`RoleUser`)  | Publik |
+| `GET`    | `/api/v1/users`    | Daftar semua user aktif (belum soft-deleted)     | Admin |
+| `GET`    | `/api/v1/users/:id`| Detail user berdasarkan ID                       | Admin |
+| `PUT`    | `/api/v1/users/:id`| Update sebagian field user                       | Admin |
+| `DELETE` | `/api/v1/users/:id`| Soft-delete user (mengisi `deleted_at`)           | Admin |
 
-**`GET /api/v1/users`** — memerlukan `Authorization: Bearer <token>` dengan role admin aktif; menghasilkan `401 UNAUTHORIZED` bila token tidak valid/expired dan `403 FORBIDDEN` bila bukan admin atau user non-aktif.
+Semua endpoint manajemen user memerlukan `Authorization: Bearer <token>` dengan role admin aktif; menghasilkan `401 UNAUTHORIZED` bila token tidak valid/expired/dicabut dan `403 FORBIDDEN` bila bukan admin atau user non-aktif. Response user tidak pernah memuat `password`.
 
-**`POST /api/v1/users`** — Create User
+Response `data` untuk `GET` / `PUT`:
+
+```json
+{
+  "id": 1,
+  "username": "saul paulus",
+  "email": "saulpaulus17@gmail.com",
+  "role_id": 1,
+  "is_active": true,
+  "created_at": "2026-03-26T01:52:02.225709Z",
+  "updated_at": "2026-03-26T01:52:02.225709Z"
+}
+```
+
+**`POST /api/v1/users`** — Create User (publik)
 
 Request Body:
 
@@ -499,6 +517,29 @@ Responses:
 // 500 — internal error
 { "success": false, "response_code": 500, "message": "an unexpected error occurred", "error": { "code": "INTERNAL" } }
 ```
+
+**`GET /api/v1/users`** — mengembalikan `{ "success": true, "response_code": 200, "message": "Users retrieved successfully", "data": [...] }` (daftar kosong → `[]`).
+
+**`GET /api/v1/users/:id`** — `200` dengan `data` user, atau `400 VALIDATION_ERROR` (ID bukan angka positif) / `404 NOT_FOUND`.
+
+**`PUT /api/v1/users/:id`** — body opsional (field yang tidak dikirim tidak berubah):
+
+```json
+{
+  "username": "john_doe",
+  "email": "john@example.com",
+  "password": "newsecretpassword",
+  "role_id": 2,
+  "is_active": false
+}
+```
+
+- `username` 3–100 karakter, `email` valid, `password` 8–72 byte (di-hash ulang bcrypt), `role_id` `1` (admin) atau `2` (user), `is_active` boolean.
+- Email/username unik dicek sebelum update dan juga saat constraint `23505`; konflik → `409 EMAIL_EXISTS` / `409 USERNAME_EXISTS`.
+- Admin tidak dapat menonaktifkan atau menurunkan role akunnya sendiri (`403 FORBIDDEN`).
+- `200` dengan `data` user terbaru; `404 NOT_FOUND` bila ID tidak ada.
+
+**`DELETE /api/v1/users/:id`** — soft-delete (`deleted_at` diisi); `200` `"User deleted successfully"`, `403 FORBIDDEN` bila menghapus akun sendiri, `404 NOT_FOUND` bila ID tidak ada. User yang sudah dihapus tidak dikembalikan oleh `GET /users`, `GET /users/:id`, maupun login.
 
 ---
 
