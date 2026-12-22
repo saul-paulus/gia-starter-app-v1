@@ -4,7 +4,7 @@ tmp/
 main
 
 # Logs
-logs/*.log
+*.log
 
 # Environment variables
 .env

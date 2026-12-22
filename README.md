@@ -113,7 +113,7 @@ gia-starter-app-V1/
 │   │   │   ├── services/         # Business logic (CreateUser)
 │   │   │   └── module.go         # DI wiring: repo → service → handler
 │   │   │
-│   │   └── auth/                 # Auth module (in progress)
+│   │   └── auth/                 # Auth module (login and JWT)
 │   │       ├── domain/
 │   │       ├── dto/
 │   │       ├── http/
@@ -161,7 +161,7 @@ gia-starter-app-V1/
 
 ### Prerequisites
 
-- **Go 1.21+** installed
+- **Go 1.25+** installed
 - **PostgreSQL** instance running
 - **sql-migrate** installed:
   ```bash
@@ -186,7 +186,7 @@ gia-starter-app-V1/
 
    ```bash
    cp .env.example .env
-   # Edit .env — set DB_HOST, DB_USER, DB_PASSWORD, DB_NAME
+   # Edit .env — set database values and a random JWT_SECRET (minimum 32 bytes)
    ```
 
 3. **Run Migrations**
@@ -236,11 +236,15 @@ Populate your database with initial data (e.g., default admin user):
 make seed
 ```
 
-This will:
+Set `SEED_ADMIN_EMAIL`, `SEED_ADMIN_USERNAME`, and a strong `SEED_ADMIN_PASSWORD` (12–72 bytes) in `.env` before running the seeder. There are no hardcoded admin credentials.
+
+The seeder will:
 
 - Load configurations from `configs/config.yaml` and `.env`
-- Check if the default user already exists
-- Create a default user if not present
+- Check if the admin email already exists
+- Create an active admin user if not present
+
+Production seeding is blocked unless `ALLOW_ADMIN_SEED=true` is explicitly configured.
 
 > [!NOTE]
 > Run `make migrate-up` **before** running the seeder to ensure the schema is up to date.
@@ -338,12 +342,29 @@ Semua endpoint menggunakan format response yang konsisten:
 
 ---
 
+#### 🔐 Auth
+
+| Method | Endpoint             | Deskripsi                 |
+| :----: | :------------------- | :------------------------ |
+| `POST` | `/api/v1/auth/login` | Login dan mendapatkan JWT |
+
+Request body:
+
+```json
+{
+  "email": "user@example.com",
+  "password": "secretpassword"
+}
+```
+
+Gunakan token dari `data.access_token` pada header `Authorization: Bearer <token>` untuk endpoint yang dilindungi.
+
 #### 👤 Users
 
-| Method | Endpoint        | Deskripsi          |
-| :----: | :-------------- | :----------------- |
-| `GET`  | `/api/v1/users` | Index users module |
-| `POST` | `/api/v1/users` | Buat user baru     |
+| Method | Endpoint        | Deskripsi                          |
+| :----: | :-------------- | :--------------------------------- |
+| `GET`  | `/api/v1/users` | Index users module — khusus admin  |
+| `POST` | `/api/v1/users` | Registrasi publik dengan role user |
 
 **`POST /api/v1/users`** — Create User
 
@@ -353,17 +374,15 @@ Request Body:
 {
   "username": "john_doe",
   "email": "john@example.com",
-  "role_id": 2,
   "password": "secretpassword"
 }
 ```
 
-| Field      | Type      | Validasi                        |
-| :--------- | :-------- | :------------------------------ |
-| `username` | `string`  | required, min=3, max=100        |
-| `email`    | `string`  | required, format email, max=254 |
-| `role_id`  | `integer` | required, 1=admin, 2=user       |
-| `password` | `string`  | required, min=8, max=255        |
+| Field      | Type     | Validasi                        |
+| :--------- | :------- | :------------------------------ |
+| `username` | `string` | required, min=3, max=100        |
+| `email`    | `string` | required, format email, max=254 |
+| `password` | `string` | required, 8–72 byte             |
 
 Responses:
 
@@ -374,8 +393,8 @@ Responses:
 // 400 — validasi gagal
 { "success": false, "response_code": 400, "message": "...", "error": { "code": "VALIDATION_ERROR" } }
 
-// 400 — email sudah terdaftar
-{ "success": false, "response_code": 400, "message": "Email already registered", "error": { "code": "EMAIL_EXISTS" } }
+// 409 — email sudah terdaftar
+{ "success": false, "response_code": 409, "message": "Email already registered", "error": { "code": "EMAIL_EXISTS" } }
 
 // 500 — internal error
 { "success": false, "response_code": 500, "message": "an unexpected error occurred", "error": { "code": "INTERNAL" } }
@@ -385,15 +404,17 @@ Responses:
 
 ### Error Codes
 
-| Code               | HTTP | Deskripsi                 |
-| :----------------- | :--- | :------------------------ |
-| `VALIDATION_ERROR` | 400  | Input request tidak valid |
-| `EMAIL_EXISTS`     | 400  | Email sudah terdaftar     |
-| `BAD_REQUEST`      | 400  | Request tidak valid       |
-| `UNAUTHORIZED`     | 401  | Authentication diperlukan |
-| `FORBIDDEN`        | 403  | Akses ditolak             |
-| `NOT_FOUND`        | 404  | Resource tidak ditemukan  |
-| `INTERNAL`         | 500  | Internal server error     |
+| Code                  | HTTP | Deskripsi                 |
+| :-------------------- | :--- | :------------------------ |
+| `VALIDATION_ERROR`    | 400  | Input request tidak valid |
+| `EMAIL_EXISTS`        | 409  | Email sudah terdaftar     |
+| `USERNAME_EXISTS`     | 409  | Username sudah terdaftar  |
+| `INVALID_CREDENTIALS` | 401  | Email atau password salah |
+| `BAD_REQUEST`         | 400  | Request tidak valid       |
+| `UNAUTHORIZED`        | 401  | Authentication diperlukan |
+| `FORBIDDEN`           | 403  | Akses ditolak             |
+| `NOT_FOUND`           | 404  | Resource tidak ditemukan  |
+| `INTERNAL`            | 500  | Internal server error     |
 
 ---
 

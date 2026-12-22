@@ -26,6 +26,8 @@ func (r *UsersRepositoryImpl) CreateUser(user *domain.Users) error {
 func (r *UsersRepositoryImpl) FindByEmailUser(email string) (*domain.Users, error) {
 	var user domain.Users
 
-	err := r.db.Where("email =?", email).First(&user).Error
-	return &user, err
+	if err := r.db.Where("email = ?", email).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
 }

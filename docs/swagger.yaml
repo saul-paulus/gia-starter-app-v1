@@ -12,20 +12,12 @@ definitions:
         type: string
       password:
         description: |-
-          Password must be at least 8 characters and will be hashed with bcrypt
+          Password must contain between 8 and 72 bytes and will be hashed with bcrypt
           example: secretpassword
         example: secretpassword
-        maxLength: 255
+        maxLength: 72
         minLength: 8
         type: string
-      role_id:
-        description: |-
-          RoleID is the role identifier (1=admin, 2=user)
-          example: 2
-        example: 2
-        maximum: 2
-        minimum: 1
-        type: integer
       username:
         description: |-
           Username must be between 3 and 100 characters
@@ -37,8 +29,31 @@ definitions:
     required:
     - email
     - password
-    - role_id
     - username
+    type: object
+  dto.LoginRequest:
+    properties:
+      email:
+        example: user@example.com
+        maxLength: 254
+        type: string
+      password:
+        example: secretpassword
+        maxLength: 72
+        minLength: 8
+        type: string
+    required:
+    - email
+    - password
+    type: object
+  dto.LoginResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        type: integer
+      token_type:
+        type: string
     type: object
   response.Meta:
     properties:
@@ -77,19 +92,64 @@ info:
   title: GIA Starter App API
   version: "1.0"
 paths:
-  /auth:
-    get:
-      description: Returns a welcome message from the auth module
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticates an active user and returns a JWT access token
+      parameters:
+      - description: Login request payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.LoginRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            additionalProperties:
-              type: string
-            type: object
-      summary: Auth index
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.LoginResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                error:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                error:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                error:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+      summary: Login
       tags:
       - Auth
   /users:
@@ -104,6 +164,8 @@ paths:
             additionalProperties:
               type: string
             type: object
+      security:
+      - BearerAuth: []
       summary: List users
       tags:
       - Users
@@ -127,7 +189,18 @@ paths:
           schema:
             $ref: '#/definitions/response.Response'
         "400":
-          description: Validation error or email already registered
+          description: Validation error
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                error:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+        "409":
+          description: Email or username already registered
           schema:
             allOf:
             - $ref: '#/definitions/response.Response'

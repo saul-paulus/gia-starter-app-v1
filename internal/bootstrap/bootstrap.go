@@ -1,35 +1,43 @@
 package bootstrap
 
 import (
+	"fmt"
+	"strings"
+
 	"gia-starter-app-V1/internal/delivery/http"
 	"gia-starter-app-V1/internal/infrastructure/config"
 	"gia-starter-app-V1/internal/infrastructure/database"
 	"gia-starter-app-V1/internal/infrastructure/logger"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 func InitApp() {
-	// Initialize Logger
 	logger.InitLogger()
 	logger.Info("Starting GIA Starter App...")
 
-	// Load Configuration
 	cfg, err := config.LoadConfig("configs/config.yaml")
 	if err != nil {
-		logger.Fatal("Failed to load configuration")
+		logger.Fatal("Failed to load configuration", zap.Error(err))
+	}
+	if cfg.App.Port < 1 || cfg.App.Port > 65535 {
+		logger.Fatal("Invalid application port")
+	}
+	if len(strings.TrimSpace(cfg.Auth.JWTSecret)) < 32 || cfg.Auth.TokenTTLMinutes <= 0 {
+		logger.Fatal("Invalid auth configuration: JWT_SECRET must contain at least 32 bytes and JWT_TTL_MINUTES must be positive")
 	}
 
-	// Initialize Database
 	db, err := database.InitDB(&cfg.Database)
 	if err != nil {
-		logger.Fatal("Database connection failed")
+		logger.Fatal("Database connection failed", zap.Error(err))
 	}
 
 	router := gin.Default()
+	http.SetupRouter(router, db, &cfg.Auth)
 
-	// Setup Main Router (aggregates module routes) + pass db untuk module wiring
-	http.SetupRouter(router, db)
-
-	router.Run(":8081")
+	address := fmt.Sprintf(":%d", cfg.App.Port)
+	if err := router.Run(address); err != nil {
+		logger.Fatal("HTTP server stopped", zap.Error(err))
+	}
 }

@@ -1,12 +1,16 @@
 package http
 
 import (
+	"net/http"
+
 	_ "gia-starter-app-V1/docs"
+	"gia-starter-app-V1/internal/infrastructure/config"
+	"gia-starter-app-V1/internal/modules/auth"
 	"gia-starter-app-V1/internal/modules/users"
+	"gia-starter-app-V1/internal/shared/constant"
 	"gia-starter-app-V1/internal/shared/errors"
 	"gia-starter-app-V1/internal/shared/middleware"
 	"gia-starter-app-V1/internal/shared/response"
-	"net/http"
 
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -16,32 +20,29 @@ import (
 )
 
 // SetupRouter configures all routes, middleware, and special handlers for the application.
-func SetupRouter(r *gin.Engine, db *gorm.DB) {
-	// Handle Method Not Allowed
+func SetupRouter(r *gin.Engine, db *gorm.DB, authConfig *config.AuthConfig) {
 	r.HandleMethodNotAllowed = true
 
 	// Swagger UI
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	// Handle No Route (404)
 	r.NoRoute(func(c *gin.Context) {
 		res := response.ApiErrorResponse(errors.ErrNotFound)
 		c.JSON(http.StatusNotFound, res)
 	})
 
-	// Handle No Method (405)
 	r.NoMethod(func(c *gin.Context) {
 		res := response.ApiErrorResponse(errors.ErrBadRequest)
 		c.JSON(http.StatusMethodNotAllowed, res)
 	})
 
-	// Global Middleware
 	r.Use(middleware.ErrorHandler())
 
-	// Initialize Modules
 	usersModule := users.NewModule(db)
+	authModule := auth.NewModule(db, authConfig)
+	authenticate := middleware.Authenticate(authConfig.JWTSecret)
+	adminOnly := middleware.RequireRoles(db, constant.RoleAdmin)
 
-	// API Routes
 	v1 := r.Group("/api/v1")
 	{
 		// @Summary      Health check
@@ -57,7 +58,7 @@ func SetupRouter(r *gin.Engine, db *gorm.DB) {
 			c.JSON(http.StatusOK, res)
 		})
 
-		// Register Users Module routes: GET /users, POST /users
-		usersModule.Register(v1)
+		authModule.Register(v1)
+		usersModule.Register(v1, authenticate, adminOnly)
 	}
 }

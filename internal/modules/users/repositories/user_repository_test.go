@@ -57,13 +57,13 @@ func TestCreateUser(t *testing.T) {
 				mock.ExpectBegin()
 				mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "users"`)).
 					WithArgs(
-						"saul",          // username
-						"saul@mail.com", // email
+						"saul",            // username
+						"saul@mail.com",   // email
 						"hashed_password", // password
-						1,               // id_role
-						false,           // is_active
-						sqlmock.AnyArg(), // created_at
-						sqlmock.AnyArg(), // updated_at
+						1,                 // id_role
+						false,             // is_active
+						sqlmock.AnyArg(),  // created_at
+						sqlmock.AnyArg(),  // updated_at
 					).
 					WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
 				mock.ExpectCommit()
@@ -117,8 +117,8 @@ func TestFindByEmailUser(t *testing.T) {
 	now := time.Now()
 
 	// Query aktual GORM:
-	// SELECT * FROM "users" WHERE email =$1 ORDER BY "users"."id" LIMIT $2
-	const findQuery = `SELECT * FROM "users" WHERE email =$1 ORDER BY "users"."id" LIMIT $2`
+	// SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2
+	const findQuery = `SELECT * FROM "users" WHERE email = $1 ORDER BY "users"."id" LIMIT $2`
 
 	tests := []struct {
 		name     string
@@ -181,6 +181,7 @@ func TestFindByEmailUser(t *testing.T) {
 
 			if tc.wantErr {
 				assert.Error(t, err)
+				assert.Nil(t, user)
 			} else {
 				require.NoError(t, err)
 				require.NotNil(t, user)

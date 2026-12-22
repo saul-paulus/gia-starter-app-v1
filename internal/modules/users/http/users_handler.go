@@ -24,6 +24,7 @@ func NewUsersHandler(usersService services.UsersService) *UsersHandler {
 // @Tags         Users
 // @Produce      json
 // @Success      200  {object}  map[string]string
+// @Security     BearerAuth
 // @Router       /users [get]
 func (h *UsersHandler) Index(ctx *gin.Context) {
 	ctx.JSON(200, gin.H{"message": "Hello from users module"})
@@ -37,14 +38,15 @@ func (h *UsersHandler) Index(ctx *gin.Context) {
 // @Produce      json
 // @Param        request  body      dto.CreateUser  true  "Create user request payload"
 // @Success      201      {object}  response.Response                            "User created successfully"
-// @Failure      400      {object}  response.Response{error=map[string]string}  "Validation error or email already registered"
+// @Failure      400      {object}  response.Response{error=map[string]string}  "Validation error"
+// @Failure      409      {object}  response.Response{error=map[string]string}  "Email or username already registered"
 // @Failure      500      {object}  response.Response{error=map[string]string}  "Internal server error"
 // @Router       /users [post]
 func (h *UsersHandler) CreateUserHandler(c *gin.Context) {
 	var reqUser dto.CreateUser
 
 	if err := c.ShouldBindJSON(&reqUser); err != nil {
-		res := response.ApiErrorResponse(appErr.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", err.Error()))
+		res := response.ApiErrorResponse(appErr.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid user request"))
 		c.JSON(http.StatusBadRequest, res)
 		return
 	}

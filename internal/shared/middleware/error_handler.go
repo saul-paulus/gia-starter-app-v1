@@ -33,7 +33,7 @@ func ErrorHandler() gin.HandlerFunc {
 		// log error asli (penting untuk debugging)
 		log.Println("Unhandled error:", err)
 
-		// fallback ke internal error standar
+		// fallback ke internal error standar (jangan bocorkan detail error ke client)
 		res := response.ApiErrorResponse(appErrors.ErrInternal)
 		c.AbortWithStatusJSON(appErrors.ErrInternal.Status, res)
 	}

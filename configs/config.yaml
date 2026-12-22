@@ -2,3 +2,6 @@ app:
   name: "GIA Starter App"
   port: 8081
   env: "development"
+
+auth:
+  token_ttl_minutes: 60

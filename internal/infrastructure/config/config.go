@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -13,6 +14,8 @@ import (
 type Config struct {
 	App      AppConfig      `mapstructure:"app"`
 	Database DatabaseConfig `mapstructure:"database"`
+	Auth     AuthConfig     `mapstructure:"auth"`
+	Seed     SeedConfig     `mapstructure:"seed"`
 }
 
 type AppConfig struct {
@@ -28,6 +31,18 @@ type DatabaseConfig struct {
 	Password string `mapstructure:"password"`
 	DBName   string `mapstructure:"dbname"`
 	SSLMode  string `mapstructure:"sslmode"`
+}
+
+type AuthConfig struct {
+	JWTSecret       string `mapstructure:"jwt_secret"`
+	TokenTTLMinutes int    `mapstructure:"token_ttl_minutes"`
+}
+
+type SeedConfig struct {
+	AdminEmail      string `mapstructure:"admin_email"`
+	AdminUsername   string `mapstructure:"admin_username"`
+	AdminPassword   string `mapstructure:"admin_password"`
+	AllowProduction bool   `mapstructure:"allow_production"`
 }
 
 var GlobalConfig *Config
@@ -48,7 +63,7 @@ func findFile(filename string) string {
 		}
 
 		parentDir := filepath.Dir(currentDir)
-		if parentDir == currentDir { // Reached root directory
+		if parentDir == currentDir {
 			break
 		}
 		currentDir = parentDir
@@ -56,66 +71,85 @@ func findFile(filename string) string {
 	return ""
 }
 
-// LoadConfig loads the configuration from YAML file and environment variables
+// LoadConfig loads the configuration from YAML, .env, and environment variables.
 func LoadConfig(configPath string) (*Config, error) {
-	// 1. Configure Viper for Environment Variables
-	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	viper.AutomaticEnv()
+	v := viper.New()
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+	v.SetDefault("app.port", 8081)
+	v.SetDefault("app.env", "development")
+	v.SetDefault("auth.token_ttl_minutes", 60)
 
-	// 2. Try to find the YAML config file by searching upwards
 	foundConfigPath := findFile(configPath)
 	if foundConfigPath == "" {
-		log.Printf("Warning: could not find config file %s in current or parent directories", configPath)
-		viper.SetConfigFile(configPath) // Fallback to original path
-	} else {
-		viper.SetConfigFile(foundConfigPath)
-		log.Printf("Configuration found at %s", foundConfigPath)
+		return nil, fmt.Errorf("configuration file %s not found", configPath)
+	}
+	v.SetConfigFile(foundConfigPath)
+	log.Printf("Configuration found at %s", foundConfigPath)
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("read configuration file: %w", err)
 	}
 
-	if err := viper.ReadInConfig(); err != nil {
-		log.Printf("Warning: error reading config file: %v", err)
-	}
-
-	// 3. Try to find .env file by searching upwards
 	foundEnvPath := findFile(".env")
 	if foundEnvPath == "" {
 		log.Printf("Note: .env file not found in current or parent directories")
 	} else {
-		viper.SetConfigFile(foundEnvPath)
-		viper.SetConfigType("env") // Explicitly set type to env
-		if err := viper.MergeInConfig(); err != nil {
-			log.Printf("Warning: error merging .env file: %v", err)
-		} else {
-			log.Printf(".env file loaded from %s", foundEnvPath)
+		v.SetConfigFile(foundEnvPath)
+		v.SetConfigType("env")
+		if err := v.MergeInConfig(); err != nil {
+			return nil, fmt.Errorf("merge .env file: %w", err)
 		}
+		log.Printf(".env file loaded from %s", foundEnvPath)
 	}
 
-	// 4. Mapping environment variables manually to ensure Unmarshal picks them up
-	// We use the keys from .env directly
-	if host := viper.GetString("DB_HOST"); host != "" {
-		viper.Set("database.host", host)
+	setStringEnv(v, "DB_HOST", "database.host")
+	if err := setIntEnv(v, "DB_PORT", "database.port"); err != nil {
+		return nil, err
 	}
-	if port := viper.GetInt("DB_PORT"); port != 0 {
-		viper.Set("database.port", port)
+	setStringEnv(v, "DB_USER", "database.user")
+	setStringEnv(v, "DB_PASSWORD", "database.password")
+	setStringEnv(v, "DB_NAME", "database.dbname")
+	setStringEnv(v, "DB_SSLMODE", "database.sslmode")
+	setStringEnv(v, "APP_NAME", "app.name")
+	if err := setIntEnv(v, "APP_PORT", "app.port"); err != nil {
+		return nil, err
 	}
-	if user := viper.GetString("DB_USER"); user != "" {
-		viper.Set("database.user", user)
+	setStringEnv(v, "APP_ENV", "app.env")
+	setStringEnv(v, "JWT_SECRET", "auth.jwt_secret")
+	if err := setIntEnv(v, "JWT_TTL_MINUTES", "auth.token_ttl_minutes"); err != nil {
+		return nil, err
 	}
-	if pass := viper.GetString("DB_PASSWORD"); pass != "" {
-		viper.Set("database.password", pass)
-	}
-	if name := viper.GetString("DB_NAME"); name != "" {
-		viper.Set("database.dbname", name)
-	}
-	if ssl := viper.GetString("DB_SSLMODE"); ssl != "" {
-		viper.Set("database.sslmode", ssl)
+	setStringEnv(v, "SEED_ADMIN_EMAIL", "seed.admin_email")
+	setStringEnv(v, "SEED_ADMIN_USERNAME", "seed.admin_username")
+	setStringEnv(v, "SEED_ADMIN_PASSWORD", "seed.admin_password")
+	if value := v.GetString("ALLOW_ADMIN_SEED"); value != "" {
+		v.Set("seed.allow_production", v.GetBool("ALLOW_ADMIN_SEED"))
 	}
 
 	var config Config
-	if err := viper.Unmarshal(&config); err != nil {
+	if err := v.Unmarshal(&config); err != nil {
 		return nil, fmt.Errorf("unable to decode into struct: %w", err)
 	}
 
 	GlobalConfig = &config
 	return GlobalConfig, nil
+}
+
+func setStringEnv(v *viper.Viper, envKey, configKey string) {
+	if value := v.GetString(envKey); value != "" {
+		v.Set(configKey, value)
+	}
+}
+
+func setIntEnv(v *viper.Viper, envKey, configKey string) error {
+	rawValue := strings.TrimSpace(v.GetString(envKey))
+	if rawValue == "" {
+		return nil
+	}
+	value, err := strconv.Atoi(rawValue)
+	if err != nil {
+		return fmt.Errorf("%s must be a valid integer: %w", envKey, err)
+	}
+	v.Set(configKey, value)
+	return nil
 }

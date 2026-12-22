@@ -59,20 +59,14 @@ func ApiErrorResponse(err any) Response {
 			},
 		}
 
-	case error:
-		return Response{
-			Success:      false,
-			ResponseCode: 500,
-			Message:      "internal server error",
-			Error:        e.Error(),
-		}
-
 	default:
 		return Response{
 			Success:      false,
 			ResponseCode: 500,
-			Message:      "unknown error",
-			Error:        e,
+			Message:      "internal server error",
+			Error: map[string]any{
+				"code": "INTERNAL",
+			},
 		}
 	}
 }

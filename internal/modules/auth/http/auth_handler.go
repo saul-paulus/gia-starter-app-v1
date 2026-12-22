@@ -1,20 +1,53 @@
 package http
 
-import "github.com/gin-gonic/gin"
+import (
+	"net/http"
 
-type AuthHandler struct{}
+	"gia-starter-app-V1/internal/modules/auth/dto"
+	"gia-starter-app-V1/internal/modules/auth/services"
+	appErrors "gia-starter-app-V1/internal/shared/errors"
+	"gia-starter-app-V1/internal/shared/response"
 
-func NewAuthHandler() *AuthHandler {
-	return &AuthHandler{}
+	"github.com/gin-gonic/gin"
+)
+
+type AuthHandler struct {
+	authService services.AuthService
 }
 
-// Index godoc
-// @Summary      Auth index
-// @Description  Returns a welcome message from the auth module
+func NewAuthHandler(authService services.AuthService) *AuthHandler {
+	return &AuthHandler{authService: authService}
+}
+
+// Login godoc
+// @Summary      Login
+// @Description  Authenticates an active user and returns a JWT access token
 // @Tags         Auth
+// @Accept       json
 // @Produce      json
-// @Success      200  {object}  map[string]string
-// @Router       /auth [get]
-func (h *AuthHandler) Index(ctx *gin.Context) {
-	ctx.JSON(200, gin.H{"message": "Hello from auth module"})
+// @Param        request  body      dto.LoginRequest  true  "Login request payload"
+// @Success      200      {object}  response.Response{data=dto.LoginResponse}
+// @Failure      400      {object}  response.Response{error=map[string]string}
+// @Failure      401      {object}  response.Response{error=map[string]string}
+// @Failure      500      {object}  response.Response{error=map[string]string}
+// @Router       /auth/login [post]
+func (h *AuthHandler) Login(c *gin.Context) {
+	var req dto.LoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		appErr := appErrors.NewAppError(http.StatusBadRequest, "VALIDATION_ERROR", "invalid login request")
+		c.JSON(appErr.Status, response.ApiErrorResponse(appErr))
+		return
+	}
+
+	loginResponse, err := h.authService.Login(req)
+	if err != nil {
+		if appErr, ok := err.(*appErrors.AppError); ok {
+			c.JSON(appErr.Status, response.ApiErrorResponse(appErr))
+			return
+		}
+		c.JSON(appErrors.ErrInternal.Status, response.ApiErrorResponse(appErrors.ErrInternal))
+		return
+	}
+
+	c.JSON(http.StatusOK, response.ApiSuccessResponse(http.StatusOK, "Login successful", loginResponse))
 }

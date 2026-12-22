@@ -21,9 +21,9 @@ func NewModule(db *gorm.DB) *Module {
 	return &Module{handler: handler}
 }
 
-func (m *Module) Register(r *gin.RouterGroup) {
+func (m *Module) Register(r *gin.RouterGroup, authenticate, adminOnly gin.HandlerFunc) {
 	group := r.Group("/users")
 
-	group.GET("", m.handler.Index)
 	group.POST("", m.handler.CreateUserHandler)
+	group.GET("", authenticate, adminOnly, m.handler.Index)
 }
