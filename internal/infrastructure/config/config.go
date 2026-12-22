@@ -19,9 +19,10 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Name string `mapstructure:"name"`
-	Port int    `mapstructure:"port"`
-	Env  string `mapstructure:"env"`
+	Name           string `mapstructure:"name"`
+	Port           int    `mapstructure:"port"`
+	Env            string `mapstructure:"env"`
+	SwaggerEnabled bool   `mapstructure:"swagger_enabled"`
 }
 
 type DatabaseConfig struct {
@@ -34,8 +35,11 @@ type DatabaseConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret       string `mapstructure:"jwt_secret"`
-	TokenTTLMinutes int    `mapstructure:"token_ttl_minutes"`
+	JWTSecret              string `mapstructure:"jwt_secret"`
+	TokenTTLMinutes        int    `mapstructure:"token_ttl_minutes"`
+	RefreshTokenTTLMinutes int    `mapstructure:"refresh_token_ttl_minutes"`
+	LoginRateLimit         int    `mapstructure:"login_rate_limit"`
+	LoginRateWindowSeconds int    `mapstructure:"login_rate_window_seconds"`
 }
 
 type SeedConfig struct {
@@ -118,8 +122,20 @@ func LoadConfig(configPath string) (*Config, error) {
 		return nil, err
 	}
 	setStringEnv(v, "APP_ENV", "app.env")
+	if value := v.GetString("SWAGGER_ENABLED"); value != "" {
+		v.Set("app.swagger_enabled", v.GetBool("SWAGGER_ENABLED"))
+	}
 	setStringEnv(v, "JWT_SECRET", "auth.jwt_secret")
 	if err := setIntEnv(v, "JWT_TTL_MINUTES", "auth.token_ttl_minutes"); err != nil {
+		return nil, err
+	}
+	if err := setIntEnv(v, "REFRESH_TOKEN_TTL_MINUTES", "auth.refresh_token_ttl_minutes"); err != nil {
+		return nil, err
+	}
+	if err := setIntEnv(v, "LOGIN_RATE_LIMIT", "auth.login_rate_limit"); err != nil {
+		return nil, err
+	}
+	if err := setIntEnv(v, "LOGIN_RATE_WINDOW_SECONDS", "auth.login_rate_window_seconds"); err != nil {
 		return nil, err
 	}
 	setStringEnv(v, "SEED_ADMIN_EMAIL", "seed.admin_email")

@@ -39,6 +39,7 @@ func TestJWTIssuer(t *testing.T) {
 	assert.True(t, parsed.Valid)
 	assert.Equal(t, "42", claims.Subject)
 	assert.Equal(t, constant.RoleAdmin, claims.Role)
+	assert.NotEmpty(t, claims.ID, "access tokens must include a jti for revocation")
 	assert.Equal(t, now.Add(time.Hour).Unix(), claims.ExpiresAt.Unix())
 }
 

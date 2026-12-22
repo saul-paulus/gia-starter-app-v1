@@ -2,6 +2,10 @@ app:
   name: "GIA Starter App"
   port: 8081
   env: "development"
+  swagger_enabled: true
 
 auth:
   token_ttl_minutes: 60
+  refresh_token_ttl_minutes: 10080
+  login_rate_limit: 10
+  login_rate_window_seconds: 60

@@ -8,4 +8,5 @@ import (
 
 type AuthRepository interface {
 	FindByEmail(ctx context.Context, email string) (*domain.AuthAccount, error)
+	FindByID(ctx context.Context, userID uint) (*domain.AuthAccount, error)
 }

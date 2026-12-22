@@ -29,7 +29,10 @@ A professional-grade backend starter kit built with **Golang** and **Gin**. Foll
 
 - **Modular Clean Architecture** — Pure domain models, ports, and infrastructure adapters; business logic has no framework/DB dependencies
 - **Dependency Injection** — Manual wiring in the composition root for easier testing and maintenance
-- **JWT Authentication & Role Authorization** — Login returns an HS256 access token; admin endpoints re-check active status and role against the database on each request
+- **JWT Authentication & Role Authorization** — Login returns an HS256 access token and a rotating opaque refresh token; admin endpoints re-check active status, role, and access-token revocation against the database on each request
+- **Brute-force Protection** — Fixed-window in-memory rate limiting on `/auth/login` and `/auth/refresh` with `429` + `Retry-After`
+- **Token Revocation (Logout)** — Logout revokes the current access token (`jti` denylist) and optionally the refresh token; refresh tokens are hashed (SHA-256) and rotated on use
+- **Protected Swagger UI** — Public outside production; in production requires an admin Bearer token, or can be disabled entirely via `SWAGGER_ENABLED=false`
 - **RESTful API** — Built with the high-performance Gin framework
 - **Database Integration** — GORM with PostgreSQL and `context.Context` propagation across all layers
 - **Automated Migrations** — Versioned schema changes using `sql-migrate`
@@ -71,9 +74,9 @@ This kit follows **Clean Architecture / Ports & Adapters** — the domain is pur
 ```mermaid
 graph TD
     HTTP["Interfaces / Delivery (Gin handlers & middleware)"] --> App["Application (services / use cases)"]
-    App --> Ports["Ports (interfaces: repositories, hasher, issuer, clock)"]
+    App --> Ports["Ports (interfaces: repositories, hasher, issuer/parser, clock, refresh/revocation stores)"]
     App --> Domain["Domain (pure entities, value objects, invariants)"]
-    Infra["Infrastructure (GORM models/repos, bcrypt, JWT, authorizer)"] -. implements .-> Ports
+    Infra["Infrastructure (GORM models/repos, bcrypt, JWT, rate limiter, authorizer)"] -. implements .-> Ports
     HTTP -. uses .-> Mapper["httpx.WriteError (HTTP error mapping)"]
     Config["Platform (config, database, logger)"] --> Infra
     Bootstrap["bootstrap / router (composition root)"] --> HTTP
@@ -86,11 +89,11 @@ Dependencies point **inward**: `domain` has no Gin/GORM/JWT/bcrypt imports, and 
 
 | Layer                    | Directory                            | Responsibility                                                       |
 | :----------------------- | :----------------------------------- | :------------------------------------------------------------------- |
-| **HTTP / Interfaces**    | `interfaces` = `http/`, `middleware/` | Bind & validate request, propagate context, call service, map errors |
+| **HTTP / Interfaces**    | `interfaces` = `http/`, `middleware/` | Bind & validate request, propagate context, rate limit, authenticate, call service, map errors |
 | **Application**          | `services/`                          | Business rules & orchestration via ports                             |
 | **Domain**               | `domain/`                            | Pure entities, value objects, validation/invariants                  |
 | **Ports**                | `ports/`                             | Interfaces for repositories and technical capabilities              |
-| **Infrastructure**       | `infrastructure/`                    | GORM models + mappers, repos, bcrypt/JWT adapters, authorizer        |
+| **Infrastructure**       | `infrastructure/`                    | GORM models + mappers, repos, bcrypt/JWT/refresh adapters, rate limiter, authorizer |
 | **HTTP Error Mapping**   | `internal/shared/httpx/`             | Map `*AppError` vs raw errors to a safe HTTP response                |
 
 ---
@@ -123,13 +126,13 @@ gia-starter-app-V1/
 │   │   │   └── module.go         # DI wiring: repo → hasher → service → handler
 │   │   │
 │   │   └── auth/                 # Auth module (login and JWT)
-│   │       ├── domain/           # Pure AuthAccount read model
-│   │       ├── dto/              # LoginRequest / LoginResponse
-│   │       ├── http/             # Login handler
-│   │       ├── ports/            # AuthRepository, TokenIssuer, PasswordVerifier, Clock
+│   │       ├── domain/           # Pure AuthAccount & RefreshToken models, token hashing
+│   │       ├── dto/              # Login/Refresh/Logout requests & LoginResponse
+│   │       ├── http/             # Login, Refresh, Logout handlers
+│   │       ├── ports/            # AuthRepository, TokenIssuer/Parser, PasswordVerifier, Clock, refresh & revocation stores
 │   │       ├── infrastructure/
-│   │       │   ├── persistence/  # GORM AccountModel + mapper + repository
-│   │       │   └── security/     # JWTIssuer, BcryptVerifier, SystemClock
+│   │       │   ├── persistence/  # GORM account/refresh/revocation models, mappers & repositories
+│   │       │   └── security/     # JWTIssuer, JWTParser, BcryptVerifier, RandomRefreshTokenGenerator, SystemClock
 │   │       ├── repositories/     # Compatibility wrappers + mocks/
 │   │       ├── services/         # Login use case
 │   │       └── module.go
@@ -141,7 +144,8 @@ gia-starter-app-V1/
 │   │   ├── authorization/        # GormUserAuthorizer (DB role/active check)
 │   │   ├── config/config.go      # Viper config loader
 │   │   ├── database/postgres.go  # GORM + PostgreSQL connection
-│   │   └── logger/zap.go         # Uber Zap logger setup
+│   │   ├── logger/zap.go         # Uber Zap logger setup
+│   │   └── ratelimit/            # In-memory fixed-window rate limiter
 │   │
 │   ├── cli/                      # CLI module generator logic & templates
 │   ├── seeder/                   # Admin & sample user seeders
@@ -152,7 +156,7 @@ gia-starter-app-V1/
 │       ├── domain/model/         # BaseModel (ID, timestamps)
 │       ├── errors/errors.go      # AppError & predefined errors
 │       ├── httpx/                # HTTP error mapper (WriteError)
-│       ├── middleware/           # Auth/role middleware & error handler
+│       ├── middleware/           # Auth (with revocation), role, rate-limit & error handler
 │       └── response/response.go  # Standardized API response helpers
 │
 ├── configs/                      # Configuration files (YAML)
@@ -199,7 +203,21 @@ gia-starter-app-V1/
    ```
 
    > [!IMPORTANT]
-   > Startup fails fast when `JWT_SECRET` is shorter than 32 bytes, `JWT_TTL_MINUTES <= 0`, or `APP_PORT` is outside `1..65535` (`internal/bootstrap/bootstrap.go`).
+   > Startup fails fast when `JWT_SECRET` is shorter than 32 bytes, `JWT_TTL_MINUTES <= 0`, `REFRESH_TOKEN_TTL_MINUTES <= 0`, `LOGIN_RATE_LIMIT <= 0`, `LOGIN_RATE_WINDOW_SECONDS <= 0`, or `APP_PORT` is outside `1..65535` (`internal/bootstrap/bootstrap.go`).
+
+   **Security configuration** (defaults in `configs/config.yaml`, override via `.env`):
+
+   | Variable | Default | Description |
+   | :------- | :------ | :---------- |
+   | `JWT_SECRET` | _required_ | HS256 signing key, at least 32 bytes |
+   | `JWT_TTL_MINUTES` | `60` | Access token lifetime |
+   | `REFRESH_TOKEN_TTL_MINUTES` | `10080` | Refresh token lifetime (7 days) |
+   | `LOGIN_RATE_LIMIT` | `10` | Max login/refresh attempts per client IP per window |
+   | `LOGIN_RATE_WINDOW_SECONDS` | `60` | Rate-limit window length |
+   | `SWAGGER_ENABLED` | `true` | Set `false` to disable `/swagger/*any` completely |
+
+   > [!NOTE]
+   > The rate limiter is in-memory and keyed by the direct peer IP (`RemoteIP`), so `X-Forwarded-For` cannot bypass it. For multi-instance deployments, replace `ratelimit.MemoryLimiter` with a shared store behind the `middleware.RateLimiter` port, and configure trusted proxies explicitly if needed.
 
 3. **Run Migrations**
 
@@ -317,6 +335,10 @@ internal/modules/product/
 Interactive Swagger UI tersedia di:
 **[http://localhost:8081/swagger/index.html](http://localhost:8081/swagger/index.html)**
 
+- Di luar `production`: dapat diakses publik.
+- Di `production`: memerlukan `Authorization: Bearer <access_token>` dengan role admin (`401`/`403` untuk lainnya).
+- `SWAGGER_ENABLED=false` menonaktifkan rute Swagger sepenuhnya (`404`).
+
 Generate atau update dokumentasi setelah menambahkan endpoint baru:
 
 ```bash
@@ -378,9 +400,11 @@ Semua endpoint menggunakan format response yang konsisten:
 
 #### 🔐 Auth
 
-| Method | Endpoint             | Deskripsi                 |
-| :----: | :------------------- | :------------------------ |
-| `POST` | `/api/v1/auth/login` | Login dan mendapatkan JWT |
+| Method | Endpoint              | Deskripsi                                        | Auth / Rate limit |
+| :----: | :-------------------- | :----------------------------------------------- | :---------------- |
+| `POST` | `/api/v1/auth/login`  | Login, mendapatkan access + refresh token        | Rate limited      |
+| `POST` | `/api/v1/auth/refresh` | Rotasi refresh token & access token baru         | Rate limited      |
+| `POST` | `/api/v1/auth/logout`  | Cabut access token (dan opsional refresh token)  | Bearer token      |
 
 Request body:
 
@@ -404,6 +428,7 @@ Request body:
   "message": "Login successful",
   "data": {
     "access_token": "<jwt>",
+    "refresh_token": "<opaque-token>",
     "token_type": "Bearer",
     "expires_in": 3600
   }
@@ -414,9 +439,23 @@ Request body:
 
 // 400 — validasi gagal
 { "success": false, "response_code": 400, "message": "invalid login request", "error": { "code": "VALIDATION_ERROR" } }
+
+// 429 — terlalu banyak percobaan (header Retry-After)
+{ "success": false, "response_code": 429, "message": "too many attempts, please try again later", "error": { "code": "RATE_LIMIT_EXCEEDED" } }
 ```
 
-Gunakan token dari `data.access_token` pada header `Authorization: Bearer <token>` untuk endpoint yang dilindungi. Token diverifikasi (HS256, issuer/audience/expiry) dan peran/status user dicek kembali ke database pada setiap permintaan.
+Gunakan `data.access_token` pada header `Authorization: Bearer <token>` untuk endpoint yang dilindungi. Token diverifikasi (HS256, issuer/audience/expiry/`jti`), status pencabutan dicek terhadap tabel `revoked_access_tokens`, dan peran/status user dicek kembali ke database pada setiap permintaan.
+
+**`POST /api/v1/auth/refresh`** — body `{ "refresh_token": "<opaque-token>" }`
+
+- Memvalidasi hash SHA-256 refresh token (belum kedaluwarsa / belum dicabut) dan memastikan user masih aktif.
+- Mengeluarkan access token baru, **memutar** refresh token (token lama dicabut secara atomik, token baru dikembalikan), dan mengembalikan struktur `data` yang sama dengan login.
+- Error: `400 VALIDATION_ERROR`, `401 INVALID_REFRESH_TOKEN`, `429 RATE_LIMIT_EXCEEDED`, `500 INTERNAL`.
+
+**`POST /api/v1/auth/logout`** — memerlukan `Authorization: Bearer <access_token>`; body opsional `{ "refresh_token": "<opaque-token>" }`
+
+- Mencabut `jti` access token saat ini (request berikutnya dengan token yang sama ditolak `401 UNAUTHORIZED`) dan mencabut refresh token bila diberikan.
+- Mengembalikan `200` `"Logout successful"`; token yang sudah dicabut tidak dapat dipakai lagi.
 
 #### 👤 Users
 
@@ -472,10 +511,12 @@ Responses:
 | `USERNAME_EXISTS`     | 409  | Username sudah terdaftar  |
 | `USER_EXISTS`         | 409  | User sudah terdaftar      |
 | `INVALID_CREDENTIALS` | 401  | Email atau password salah |
+| `INVALID_REFRESH_TOKEN` | 401 | Refresh token tidak valid, kedaluwarsa, atau dicabut |
 | `BAD_REQUEST`         | 400  | Request tidak valid       |
-| `UNAUTHORIZED`        | 401  | Authentication diperlukan |
+| `UNAUTHORIZED`        | 401  | Authentication diperlukan / token dicabut |
 | `FORBIDDEN`           | 403  | Akses ditolak             |
 | `NOT_FOUND`           | 404  | Resource tidak ditemukan  |
+| `RATE_LIMIT_EXCEEDED` | 429  | Terlalu banyak percobaan login/refresh |
 | `INTERNAL`            | 500  | Internal server error     |
 
 ---
@@ -497,11 +538,11 @@ go test ./internal/modules/users/services/... -v
 # Users repository & persistence mapping (sqlmock)
 go test ./internal/modules/users/repositories/... -v
 
-# Auth login service & JWT/bcrypt adapters
+# Auth service (login/refresh/logout) & token/security/persistence adapters
 go test ./internal/modules/auth/... -v
 
-# Middleware, HTTP error mapper, config, seeder
-go test ./internal/shared/middleware ./internal/shared/httpx ./internal/infrastructure/config ./internal/seeder -v
+# Rate limiter, middleware, HTTP error mapper, config, seeder, router
+go test ./internal/infrastructure/ratelimit ./internal/shared/middleware ./internal/shared/httpx ./internal/infrastructure/config ./internal/seeder ./internal/delivery/http -v
 
 # All users module tests
 go test ./internal/modules/users/... -v
@@ -515,9 +556,10 @@ go test ./internal/modules/users/... -cover
 
 Approximate coverage saat ini:
 
-- **Repository**: `100%`
-- **Service**: `~90%`
-- **Infrastructure security adapter**: `~80%`
+- **Users repository**: `100%`
+- **Services**: `~88–90%` (auth & users)
+- **Security adapters**: `~80–84%`
+- **Rate limiter**: `100%`
 
 ### Test Structure
 
@@ -535,10 +577,14 @@ internal/
 │       └── bcrypt_hasher_test.go
 ├── modules/auth/
 │   ├── services/auth_service_test.go
-│   └── infrastructure/security/*_test.go
-├── shared/middleware/auth_middleware_test.go
+│   └── infrastructure/
+│       ├── security/*_test.go       # JWT issuer/parser, refresh generator, bcrypt
+│       └── persistence/*_test.go    # Refresh token & revocation stores (sqlmock)
+├── shared/middleware/               # Auth/revocation, role, rate-limit tests
 ├── shared/httpx/error_mapper_test.go
+├── infrastructure/ratelimit/memory_limiter_test.go
 ├── infrastructure/config/config_test.go
+├── delivery/http/router_test.go     # Swagger gating, rate limit, logout auth
 └── seeder/user_seeder_test.go
 ```
 

@@ -2,6 +2,8 @@ package security
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"strconv"
 	"time"
 
@@ -30,11 +32,17 @@ func (i *JWTIssuer) IssueAccessToken(_ context.Context, claims ports.AccessToken
 		return "", 0, appErrors.ErrInternal
 	}
 
+	jti, err := randomHex(16)
+	if err != nil {
+		return "", 0, appErrors.ErrInternal
+	}
+
 	now := i.clock.Now()
 	expiresAt := now.Add(i.tokenTTL)
 	jwtClaims := sharedAuth.Claims{
 		Role: claims.RoleID,
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        jti,
 			Issuer:    sharedAuth.TokenIssuer,
 			Audience:  jwt.ClaimStrings{sharedAuth.TokenAudience},
 			Subject:   strconv.FormatUint(uint64(claims.UserID), 10),
@@ -49,4 +57,12 @@ func (i *JWTIssuer) IssueAccessToken(_ context.Context, claims ports.AccessToken
 		return "", 0, appErrors.ErrInternal
 	}
 	return token, int64(i.tokenTTL.Seconds()), nil
+}
+
+func randomHex(bytes int) (string, error) {
+	buf := make([]byte, bytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
 }

@@ -27,6 +27,12 @@ func InitApp() {
 	if len(strings.TrimSpace(cfg.Auth.JWTSecret)) < 32 || cfg.Auth.TokenTTLMinutes <= 0 {
 		logger.Fatal("Invalid auth configuration: JWT_SECRET must contain at least 32 bytes and JWT_TTL_MINUTES must be positive")
 	}
+	if cfg.Auth.RefreshTokenTTLMinutes <= 0 {
+		logger.Fatal("Invalid auth configuration: REFRESH_TOKEN_TTL_MINUTES must be positive")
+	}
+	if cfg.Auth.LoginRateLimit <= 0 || cfg.Auth.LoginRateWindowSeconds <= 0 {
+		logger.Fatal("Invalid auth configuration: LOGIN_RATE_LIMIT and LOGIN_RATE_WINDOW_SECONDS must be positive")
+	}
 
 	db, err := database.InitDB(&cfg.Database)
 	if err != nil {
@@ -34,7 +40,7 @@ func InitApp() {
 	}
 
 	router := gin.Default()
-	http.SetupRouter(router, db, &cfg.Auth)
+	http.SetupRouter(router, db, cfg)
 
 	address := fmt.Sprintf(":%d", cfg.App.Port)
 	if err := router.Run(address); err != nil {

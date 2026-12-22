@@ -24,3 +24,11 @@ func (r *GormAuthRepository) FindByEmail(ctx context.Context, email string) (*do
 	}
 	return ToDomain(&model), nil
 }
+
+func (r *GormAuthRepository) FindByID(ctx context.Context, userID uint) (*domain.AuthAccount, error) {
+	var model AccountModel
+	if err := r.db.WithContext(ctx).Where("id = ?", userID).First(&model).Error; err != nil {
+		return nil, err
+	}
+	return ToDomain(&model), nil
+}

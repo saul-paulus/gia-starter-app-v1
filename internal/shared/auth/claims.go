@@ -8,6 +8,7 @@ const (
 
 	UserIDContextKey   = "auth_user_id"
 	UserRoleContextKey = "auth_user_role"
+	TokenIDContextKey  = "auth_token_id"
 )
 
 type Claims struct {

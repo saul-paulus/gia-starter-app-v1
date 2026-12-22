@@ -18,6 +18,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type stubRevocationChecker struct {
+	revoked map[string]bool
+	err     error
+	jti     string
+	called  bool
+}
+
+func (s *stubRevocationChecker) IsRevoked(_ context.Context, jti string) (bool, error) {
+	s.called = true
+	s.jti = jti
+	return s.revoked[jti], s.err
+}
+
 type stubAuthorizer struct {
 	role    int
 	err     error
@@ -79,7 +92,7 @@ func TestAuthenticate(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			router := gin.New()
-			router.Use(Authenticate(secret))
+			router.Use(Authenticate(secret, nil))
 			router.GET("/protected", func(c *gin.Context) {
 				userID, exists := c.Get(sharedAuth.UserIDContextKey)
 				assert.True(t, exists)
@@ -149,7 +162,7 @@ func TestRequireRoles(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			router := gin.New()
-			router.Use(Authenticate(secret))
+			router.Use(Authenticate(secret, nil))
 			router.GET("/admin", RequireRoles(tc.authorizer, constant.RoleAdmin), func(c *gin.Context) {
 				userID, exists := c.Get(sharedAuth.UserIDContextKey)
 				assert.True(t, exists)
@@ -193,12 +206,79 @@ func TestRequireRolesRequiresAuthenticatedContext(t *testing.T) {
 	assert.False(t, authorizer.called)
 }
 
+func TestAuthenticateRevocation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const secret = "middleware-secret-with-32-bytes-minimum"
+
+	tests := []struct {
+		name        string
+		jti         string
+		checker     *stubRevocationChecker
+		wantStatus  int
+		wantChecked bool
+	}{
+		{
+			name:        "active token passes",
+			jti:         "jti-active",
+			checker:     &stubRevocationChecker{revoked: map[string]bool{}},
+			wantStatus:  http.StatusOK,
+			wantChecked: true,
+		},
+		{
+			name:        "revoked token is rejected",
+			jti:         "jti-revoked",
+			checker:     &stubRevocationChecker{revoked: map[string]bool{"jti-revoked": true}},
+			wantStatus:  http.StatusUnauthorized,
+			wantChecked: true,
+		},
+		{
+			name:        "revocation store error returns internal error",
+			jti:         "jti-error",
+			checker:     &stubRevocationChecker{err: errors.New("db down")},
+			wantStatus:  http.StatusInternalServerError,
+			wantChecked: true,
+		},
+		{
+			name:        "token without jti is rejected when checker is configured",
+			jti:         "",
+			checker:     &stubRevocationChecker{revoked: map[string]bool{}},
+			wantStatus:  http.StatusUnauthorized,
+			wantChecked: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(Authenticate(secret, tc.checker))
+			router.GET("/protected", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			token := createTestTokenWithJTI(t, secret, "42", constant.RoleAdmin, time.Now().Add(time.Hour), tc.jti)
+			request := httptest.NewRequest(http.MethodGet, "/protected", nil)
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+
+			assert.Equal(t, tc.wantStatus, response.Code)
+			assert.Equal(t, tc.wantChecked, tc.checker.called)
+			if tc.wantChecked {
+				assert.Equal(t, tc.jti, tc.checker.jti)
+			}
+		})
+	}
+}
+
 func createTestToken(t *testing.T, secret, subject string, role int, expiresAt time.Time) string {
+	return createTestTokenWithJTI(t, secret, subject, role, expiresAt, "test-jti")
+}
+
+func createTestTokenWithJTI(t *testing.T, secret, subject string, role int, expiresAt time.Time, jti string) string {
 	t.Helper()
 	now := time.Now()
 	claims := sharedAuth.Claims{
 		Role: role,
 		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        jti,
 			Issuer:    sharedAuth.TokenIssuer,
 			Audience:  jwt.ClaimStrings{sharedAuth.TokenAudience},
 			Subject:   subject,

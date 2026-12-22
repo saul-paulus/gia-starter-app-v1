@@ -2,11 +2,15 @@ package http
 
 import (
 	"net/http"
+	"strings"
+	"time"
 
 	_ "gia-starter-app-V1/docs"
 	"gia-starter-app-V1/internal/infrastructure/authorization"
 	"gia-starter-app-V1/internal/infrastructure/config"
+	"gia-starter-app-V1/internal/infrastructure/ratelimit"
 	"gia-starter-app-V1/internal/modules/auth"
+	"gia-starter-app-V1/internal/modules/auth/infrastructure/persistence"
 	"gia-starter-app-V1/internal/modules/users"
 	"gia-starter-app-V1/internal/shared/constant"
 	"gia-starter-app-V1/internal/shared/errors"
@@ -21,11 +25,8 @@ import (
 )
 
 // SetupRouter configures all routes, middleware, and special handlers for the application.
-func SetupRouter(r *gin.Engine, db *gorm.DB, authConfig *config.AuthConfig) {
+func SetupRouter(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 	r.HandleMethodNotAllowed = true
-
-	// Swagger UI
-	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	r.NoRoute(func(c *gin.Context) {
 		res := response.ApiErrorResponse(errors.ErrNotFound)
@@ -39,11 +40,28 @@ func SetupRouter(r *gin.Engine, db *gorm.DB, authConfig *config.AuthConfig) {
 
 	r.Use(middleware.ErrorHandler())
 
-	usersModule := users.NewModule(db)
-	authModule := auth.NewModule(db, authConfig)
+	revocations := persistence.NewGormAccessTokenRevocationStore(db)
 	authorizer := authorization.NewGormUserAuthorizer(db)
-	authenticate := middleware.Authenticate(authConfig.JWTSecret)
+	authenticate := middleware.Authenticate(cfg.Auth.JWTSecret, revocations)
 	adminOnly := middleware.RequireRoles(authorizer, constant.RoleAdmin)
+	loginRateLimit := middleware.RateLimit(ratelimit.NewMemoryLimiter(
+		cfg.Auth.LoginRateLimit,
+		time.Duration(cfg.Auth.LoginRateWindowSeconds)*time.Second,
+	))
+
+	// Swagger UI is public only outside production; in production it requires an admin token.
+	// Set SWAGGER_ENABLED=false to remove the routes completely.
+	if cfg.App.SwaggerEnabled {
+		swaggerHandler := ginSwagger.WrapHandler(swaggerFiles.Handler)
+		if strings.EqualFold(strings.TrimSpace(cfg.App.Env), "production") {
+			r.GET("/swagger/*any", authenticate, adminOnly, swaggerHandler)
+		} else {
+			r.GET("/swagger/*any", swaggerHandler)
+		}
+	}
+
+	usersModule := users.NewModule(db)
+	authModule := auth.NewModule(db, &cfg.Auth)
 
 	v1 := r.Group("/api/v1")
 	{
@@ -60,7 +78,7 @@ func SetupRouter(r *gin.Engine, db *gorm.DB, authConfig *config.AuthConfig) {
 			c.JSON(http.StatusOK, res)
 		})
 
-		authModule.Register(v1)
+		authModule.Register(v1, authenticate, loginRateLimit)
 		usersModule.Register(v1, authenticate, adminOnly)
 	}
 }

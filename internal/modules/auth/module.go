@@ -5,6 +5,7 @@ import (
 
 	"gia-starter-app-V1/internal/infrastructure/config"
 	"gia-starter-app-V1/internal/modules/auth/http"
+	"gia-starter-app-V1/internal/modules/auth/infrastructure/persistence"
 	"gia-starter-app-V1/internal/modules/auth/infrastructure/security"
 	"gia-starter-app-V1/internal/modules/auth/repositories"
 	"gia-starter-app-V1/internal/modules/auth/services"
@@ -18,16 +19,26 @@ type Module struct {
 }
 
 func NewModule(db *gorm.DB, cfg *config.AuthConfig) *Module {
-	repo := repositories.NewAuthRepository(db)
-	tokenIssuer := security.NewJWTIssuer(cfg.JWTSecret, time.Duration(cfg.TokenTTLMinutes)*time.Minute, security.SystemClock{})
-	passwordVerifier := security.NewBcryptVerifier()
-	service := services.NewAuthService(repo, tokenIssuer, passwordVerifier)
-	handler := http.NewAuthHandler(service)
+	clock := security.SystemClock{}
+	refreshTTL := time.Duration(cfg.RefreshTokenTTLMinutes) * time.Minute
 
-	return &Module{handler: handler}
+	service := services.NewAuthService(services.Dependencies{
+		Repository:            repositories.NewAuthRepository(db),
+		TokenIssuer:           security.NewJWTIssuer(cfg.JWTSecret, time.Duration(cfg.TokenTTLMinutes)*time.Minute, clock),
+		TokenParser:           security.NewJWTParser(cfg.JWTSecret, clock),
+		PasswordVerifier:      security.NewBcryptVerifier(),
+		RefreshTokens:         persistence.NewGormRefreshTokenStore(db),
+		RefreshTokenGenerator: security.NewRandomRefreshTokenGenerator(refreshTTL, clock),
+		AccessTokenRevocation: persistence.NewGormAccessTokenRevocationStore(db),
+		Clock:                 clock,
+	})
+
+	return &Module{handler: http.NewAuthHandler(service)}
 }
 
-func (m *Module) Register(r *gin.RouterGroup) {
+func (m *Module) Register(r *gin.RouterGroup, authenticate gin.HandlerFunc, loginRateLimit gin.HandlerFunc) {
 	group := r.Group("/auth")
-	group.POST("/login", m.handler.Login)
+	group.POST("/login", loginRateLimit, m.handler.Login)
+	group.POST("/refresh", loginRateLimit, m.handler.Refresh)
+	group.POST("/logout", authenticate, m.handler.Logout)
 }
